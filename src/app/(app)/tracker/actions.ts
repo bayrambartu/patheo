@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
 import { applicationEvents, applications } from "@/db/schema";
+import { analyzeApplication } from "@/lib/analyzer";
 import { requireUserId } from "@/lib/session";
 import {
   MAX_APPLICATIONS_PER_USER,
@@ -19,7 +20,7 @@ import {
   todayUtc,
 } from "@/lib/tracker";
 
-export type ActionState = { ok?: boolean; error?: string } | undefined;
+export type ActionState = { ok?: boolean; error?: string; cached?: boolean } | undefined;
 
 const NOT_FOUND = { error: "Application not found." } as const;
 
@@ -223,4 +224,19 @@ export async function deleteApplicationAction(formData: FormData): Promise<void>
   }
   refresh();
   redirect("/tracker");
+}
+
+export async function analyzeApplicationAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const userId = await requireUserId();
+  const id = String(formData.get("id") ?? "");
+  if (!z.uuid().safeParse(id).success) return NOT_FOUND;
+
+  const result = await analyzeApplication(userId, id);
+  if ("error" in result) return { error: result.error };
+
+  refresh();
+  return { ok: true, cached: result.cached };
 }

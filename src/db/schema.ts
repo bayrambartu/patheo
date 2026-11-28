@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
 // Relative on purpose: drizzle-kit does not resolve the "@/" alias.
+import type { JobRequirement } from "../lib/analysis";
 import { APPLICATION_STATUSES, EVENT_TYPES } from "../lib/tracker";
 
 /* -------------------------------------------------------------------------- */
@@ -213,14 +214,6 @@ export const applicationEvents = pgTable(
   (t) => [index("application_event_app_idx").on(t.applicationId)],
 );
 
-export type JobRequirement = {
-  text: string;
-  importance: "must" | "nice";
-  match: "met" | "partial" | "missing";
-  /** profile_item ids that satisfy this requirement. */
-  profileItemIds: string[];
-};
-
 export const jobAnalyses = pgTable("job_analysis", {
   id: uuid("id").primaryKey().defaultRandom(),
   applicationId: uuid("application_id")
@@ -230,8 +223,32 @@ export const jobAnalyses = pgTable("job_analysis", {
   requirements: jsonb("requirements").$type<JobRequirement[]>().notNull(),
   score: integer("score").notNull(),
   model: text("model").notNull(),
+  /**
+   * Hash of the posting and the profile entries this analysis was made from.
+   * Same hash means the cached result is still right; a different one means
+   * the posting or the profile changed since.
+   */
+  inputsHash: text("inputs_hash").notNull(),
+  /** When it was (last) analysed. Re-analysing overwrites the row. */
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 });
+
+/** One row per billable AI call, so monthly limits survive re-analysis. */
+export const aiUsage = pgTable(
+  "ai_usage",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"analysis" | "cv_rewrite">().notNull(),
+    applicationId: uuid("application_id").references(() => applications.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (t) => [index("ai_usage_user_created_idx").on(t.userId, t.createdAt)],
+);
 
 export type CvVersionItem = {
   profileItemId: string;

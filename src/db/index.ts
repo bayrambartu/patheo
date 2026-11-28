@@ -12,7 +12,13 @@ const globalForDb = globalThis as unknown as {
   pgClient?: ReturnType<typeof postgres>;
 };
 
-const client = globalForDb.pgClient ?? postgres(url, { max: 10 });
+// Every timestamp column is "without time zone" and the app writes UTC Dates, so
+// the database's own now() defaults must be UTC too. Without this, a server in
+// another zone (ours is Europe/Istanbul) stores local time for defaults and UTC
+// for everything else, and updated_at can end up earlier than created_at.
+const client =
+  globalForDb.pgClient ??
+  postgres(url, { max: 10, connection: { TimeZone: "UTC" } });
 if (process.env.NODE_ENV !== "production") globalForDb.pgClient = client;
 
 export const db = drizzle(client, { schema });

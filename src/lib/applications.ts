@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { applicationEvents, applications } from "@/db/schema";
+import { applicationEvents, applications, jobAnalyses } from "@/db/schema";
 
 /**
  * Everything the tracker list and its metrics need, in two queries. Users are
@@ -63,4 +63,11 @@ export async function getApplicationDetail(userId: string, id: string) {
     .orderBy(desc(applicationEvents.occurredAt), desc(applicationEvents.createdAt));
 
   return { application, events };
+}
+
+/** The saved fit analysis for an application, if it has been analysed. */
+export async function getAnalysis(applicationId: string) {
+  return db.query.jobAnalyses.findFirst({
+    where: eq(jobAnalyses.applicationId, applicationId),
+  });
 }

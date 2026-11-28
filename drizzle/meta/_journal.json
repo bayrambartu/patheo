@@ -15,6 +15,13 @@
       "when": 1795889217812,
       "tag": "0001_simple_mongoose",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795905973021,
+      "tag": "0002_outgoing_venus",
+      "breakpoints": true
     }
   ]
 }

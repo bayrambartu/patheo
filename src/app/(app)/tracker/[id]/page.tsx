@@ -3,9 +3,12 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { buttonVariants } from "@/components/ui/button";
-import { getApplicationDetail } from "@/lib/applications";
+import { analysisAvailable, hashInputs } from "@/lib/analyzer";
+import { getAnalysis, getApplicationDetail } from "@/lib/applications";
+import { listProfileItems } from "@/lib/profile";
 import { getSession } from "@/lib/session";
 import { formatDayFull, timestampToDay } from "@/lib/tracker";
+import { AnalysisCard } from "../_components/analysis-card";
 import { ApplicationDialog } from "../_components/application-dialog";
 import { DeleteApplication } from "../_components/delete-application";
 import { FavoriteButton } from "../_components/favorite-button";
@@ -27,6 +30,11 @@ export default async function ApplicationPage({ params }: PageProps<"/tracker/[i
   const detail = await getApplicationDetail(session.user.id, id);
   if (!detail) notFound();
   const { application: a, events } = detail;
+
+  // The analysis is out of date when the posting or any profile entry changed after it.
+  const [analysis, items] = await Promise.all([getAnalysis(a.id), listProfileItems(session.user.id)]);
+  const stale = analysis ? analysis.inputsHash !== hashInputs(a.postingText ?? "", items) : false;
+  const itemTitles = Object.fromEntries(items.map((i) => [i.id, i.title]));
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -77,6 +85,15 @@ export default async function ApplicationPage({ params }: PageProps<"/tracker/[i
 
       <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
         <div className="min-w-0 space-y-6">
+          <AnalysisCard
+            applicationId={a.id}
+            hasPosting={Boolean(a.postingText?.trim())}
+            available={analysisAvailable()}
+            analysis={analysis ?? null}
+            stale={stale}
+            itemTitles={itemTitles}
+          />
+
           <section
             aria-labelledby="status-title"
             className="rounded-xl border bg-card p-5 text-card-foreground"

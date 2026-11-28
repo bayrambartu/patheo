@@ -45,11 +45,14 @@ src/
   auth.ts                  Auth.js yapılandırması
   db/schema.ts             Tüm tablolar (profil, başvurular, CV versiyonları…)
   app/(auth)/              /login, /register
-  app/(app)/               Giriş gerektiren sayfalar: /tracker, /profile, /settings
+  app/(app)/               Giriş gerektiren sayfalar: /tracker (+ /tracker/[id]), /profile, /settings
+  lib/tracker.ts           Durumlar, metrik tanımları, filtreler, form doğrulama (saf fonksiyonlar)
 drizzle/                   Üretilen SQL migration'ları
 ```
 
 ## Geliştirici notları
 
-- **Oturum kontrolü:** `(app)/layout.tsx` içindeki `AuthGate` anonim kullanıcıyı `/login`'e yönlendirir. Cache Components nedeniyle sayfaların *statik* kısmı herkese açıktır; kullanıcıya özel veriyi her zaman `await auth()` sonrası, istek anında oku.
+- **Oturum kontrolü:** `(app)/layout.tsx` içindeki `AuthGate` anonim kullanıcıyı `/login`'e yönlendirir. Cache Components nedeniyle sayfaların *statik* kısmı herkese açıktır; kullanıcıya özel veriyi her zaman `await getSession()` (`src/lib/session.ts`) sonrası, istek anında oku. Sunucu aksiyonlarında `requireUserId()` kullan.
+- **Metrikler:** başvuru sayısı = Saved'de kalanlar ve hiç gönderilmeden geri çekilenler hariç hepsi. Response/interview oranları geçmişe bakar (mülakattan sonra reddedilen yine "mülakata girdi" sayılır); offer oranı = teklifler / mülakata ulaşanlar. Tanımlar `src/lib/tracker.ts` içinde, kovalar her zaman toplama eşittir.
+- **Grafik renkleri:** `--viz-bar` (#d97706) dataviz doğrulayıcısından açık ve koyu temada geçti; değiştirirsen yeniden doğrula.
 - **"Yalan yok" kuralı:** CV, yalnızca `profile_item` kayıtlarından seçilerek ve yeniden ifade edilerek üretilir. AI profilde olmayan bilgi ekleyemez.

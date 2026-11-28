@@ -2,9 +2,7 @@
 
 import { and, count, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
-import { auth } from "@/auth";
 import { db } from "@/db";
 import { profileItems, profiles } from "@/db/schema";
 import {
@@ -13,14 +11,9 @@ import {
   SENIORITIES,
   parseItemForm,
 } from "@/lib/profile-items";
+import { requireUserId } from "@/lib/session";
 
 export type SaveState = { ok?: boolean; error?: string } | undefined;
-
-async function requireUserId() {
-  const session = await auth();
-  if (!session?.user?.id) redirect("/login");
-  return session.user.id;
-}
 
 const basicsSchema = z.object({
   targetRole: z.string().trim().max(100, "Target role is too long (max 100)."),

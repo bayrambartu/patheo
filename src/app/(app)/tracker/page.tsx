@@ -1,13 +1,85 @@
+import { redirect } from "next/navigation";
+import { getTrackerData } from "@/lib/applications";
+import { getSession } from "@/lib/session";
+import {
+  FILTER_KEYS,
+  computeMetrics,
+  matchesFilter,
+  parseFilter,
+  weeklyApplications,
+  type FilterKey,
+} from "@/lib/tracker";
+import { ApplicationDialog } from "./_components/application-dialog";
+import { ApplicationsTable } from "./_components/applications-table";
+import { Filters } from "./_components/filters";
+import { MetricsPanel } from "./_components/metrics";
+
 export const metadata = { title: "Job Tracker · Patheo" };
 
-export default function TrackerPage() {
+export default async function TrackerPage({ searchParams }: PageProps<"/tracker">) {
+  const session = await getSession();
+  if (!session?.user?.id) redirect("/login");
+
+  const params = await searchParams;
+  const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const filter = parseFilter(first(params.status));
+  const q = (first(params.q) ?? "").trim().slice(0, 100);
+
+  const { apps, events } = await getTrackerData(session.user.id);
+
+  // Metrics and tab counts always describe everything; only the list is filtered.
+  const metrics = computeMetrics(apps, events);
+  const weeks = weeklyApplications(apps);
+  const counts = Object.fromEntries(
+    FILTER_KEYS.map((k) => [k, apps.filter((a) => matchesFilter(a, k)).length]),
+  ) as Record<FilterKey, number>;
+
+  const needle = q.toLowerCase();
+  const visible = apps.filter(
+    (a) =>
+      matchesFilter(a, filter) &&
+      (!needle || a.company.toLowerCase().includes(needle) || a.role.toLowerCase().includes(needle)),
+  );
+
   return (
-    <div>
-      <h1 className="text-2xl font-semibold tracking-tight">Job Tracker</h1>
-      <p className="mt-2 max-w-prose text-sm text-zinc-500">
-        Your applications will live here: statuses, company feedback and a
-        tailored CV for every role. This is the next thing we build.
-      </p>
+    <div className="mx-auto max-w-6xl space-y-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Job Tracker</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Every application, its status and what the company said.
+          </p>
+        </div>
+        <ApplicationDialog />
+      </header>
+
+      {apps.length === 0 ? (
+        <section className="rounded-xl border border-dashed p-10 text-center">
+          <h2 className="font-semibold">No applications yet</h2>
+          <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
+            Log the first job you applied to, or save one you are still thinking about.
+            Your pipeline and weekly numbers appear here as you go.
+          </p>
+        </section>
+      ) : (
+        <>
+          <MetricsPanel metrics={metrics} weeks={weeks} />
+
+          <Filters active={filter} q={q} counts={counts} />
+
+          {visible.length === 0 ? (
+            <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+              No applications match
+              {q ? ` “${q}”` : " this filter"}.
+            </p>
+          ) : (
+            <ApplicationsTable apps={visible} />
+          )}
+          <p className="text-xs text-muted-foreground">
+            Showing {visible.length} of {apps.length}
+          </p>
+        </>
+      )}
     </div>
   );
 }

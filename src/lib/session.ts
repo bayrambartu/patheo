@@ -1,4 +1,5 @@
 import "server-only";
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { auth } from "@/auth";
 
@@ -13,4 +14,11 @@ import { auth } from "@/auth";
 export async function getSession() {
   await connection();
   return auth();
+}
+
+/** For server actions: the signed-in user's id, or a redirect to /login. */
+export async function requireUserId(): Promise<string> {
+  const session = await auth();
+  if (!session?.user?.id) redirect("/login");
+  return session.user.id;
 }

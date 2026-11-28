@@ -12,6 +12,8 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
+// Relative on purpose: drizzle-kit does not resolve the "@/" alias.
+import { APPLICATION_STATUSES, EVENT_TYPES } from "../lib/tracker";
 
 /* -------------------------------------------------------------------------- */
 /*  Enums                                                                     */
@@ -37,23 +39,16 @@ export const profileItemSourceEnum = pgEnum("profile_item_source", [
   "manual",
 ]);
 
-export const applicationStatusEnum = pgEnum("application_status", [
-  "saved",
-  "applied",
-  "screening",
-  "interview",
-  "offer",
-  "rejected",
-  "withdrawn",
-  "no_response",
-]);
+// The value lists live in lib/tracker.ts so the UI and the database never drift.
+export const applicationStatusEnum = pgEnum(
+  "application_status",
+  APPLICATION_STATUSES,
+);
 
-export const applicationEventTypeEnum = pgEnum("application_event_type", [
-  "status_change",
-  "note",
-  "feedback",
-  "contact",
-]);
+export const applicationEventTypeEnum = pgEnum(
+  "application_event_type",
+  EVENT_TYPES,
+);
 
 export const cvStatusEnum = pgEnum("cv_status", ["draft", "approved"]);
 

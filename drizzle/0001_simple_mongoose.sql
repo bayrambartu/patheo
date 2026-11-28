@@ -1,0 +1,1 @@
+ALTER TABLE "profile_item" ADD COLUMN "level" text;

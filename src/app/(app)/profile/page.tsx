@@ -1,0 +1,58 @@
+import { redirect } from "next/navigation";
+import { getProfile, listProfileItems } from "@/lib/profile";
+import { getSession } from "@/lib/session";
+import { ITEM_TYPES, type ItemView } from "@/lib/profile-items";
+import { BasicsForm } from "./_components/basics-form";
+import { ItemSection } from "./_components/item-section";
+
+export const metadata = { title: "Profile · Patheo" };
+
+export default async function ProfilePage() {
+  const session = await getSession();
+  if (!session?.user?.id) redirect("/login");
+  const userId = session.user.id;
+
+  const [profile, items] = await Promise.all([
+    getProfile(userId),
+    listProfileItems(userId),
+  ]);
+
+  const byType = new Map<string, ItemView[]>();
+  for (const item of items) {
+    byType.set(item.type, [...(byType.get(item.type) ?? []), item]);
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-10">
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight">Profile</h1>
+        <p className="mt-2 max-w-prose text-sm text-muted-foreground">
+          This is the single source of truth. Every tailored CV is built only from
+          the entries below: Patheo can pick, order and reword them for a job, but
+          it never adds anything that isn&apos;t here.
+        </p>
+      </header>
+
+      <section
+        aria-labelledby="section-basics"
+        className="rounded-xl border bg-card p-5 text-card-foreground"
+      >
+        <h2 id="section-basics" className="mb-4 text-base font-semibold">
+          Basics
+        </h2>
+        <BasicsForm
+          values={{
+            targetRole: profile?.targetRole ?? null,
+            seniority: profile?.seniority ?? null,
+            yearsOfExperience: profile?.yearsOfExperience ?? null,
+            defaultCvLocale: profile?.defaultCvLocale ?? "en",
+          }}
+        />
+      </section>
+
+      {ITEM_TYPES.map((type) => (
+        <ItemSection key={type} type={type} items={byType.get(type) ?? []} />
+      ))}
+    </div>
+  );
+}

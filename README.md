@@ -1,36 +1,55 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Patheo
 
-## Getting Started
+İş başvurularını tek yerde toplayan, her başvuruya özel (ve dürüst) CV hazırlayan iş arama ajandası.
 
-First, run the development server:
+**Stack:** Next.js 16 (App Router, Cache Components) · TypeScript · Tailwind 4 · PostgreSQL · Drizzle ORM · Auth.js (GitHub + e-posta/şifre)
+
+## Kurulum
+
+Gereksinim: Node 22+, PostgreSQL 15+.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local     # değerleri doldur
+createdb patheo
+npm run db:migrate             # tabloları oluşturur
+npm run dev                    # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`AUTH_SECRET` için: `openssl rand -base64 32`
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### GitHub ile giriş (opsiyonel)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. github.com/settings/developers → **New OAuth App**
+2. Callback URL: `http://localhost:3000/api/auth/callback/github`
+3. Client ID ve secret'ı `.env.local` içindeki `AUTH_GITHUB_ID` / `AUTH_GITHUB_SECRET` alanlarına yaz.
 
-## Learn More
+Boş bırakırsan GitHub butonları görünmez, e-posta/şifre ile giriş çalışmaya devam eder.
 
-To learn more about Next.js, take a look at the following resources:
+## Komutlar
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Komut | Ne yapar |
+|---|---|
+| `npm run dev` | Geliştirme sunucusu |
+| `npm run build` / `npm start` | Production build ve sunucu |
+| `npm run typecheck` | TypeScript kontrolü |
+| `npm run lint` | ESLint |
+| `npm run db:generate` | Şema değişikliğinden migration üretir |
+| `npm run db:migrate` | Migration'ları uygular |
+| `npm run db:studio` | Veritabanı tarayıcısı |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Yapı
 
-## Deploy on Vercel
+```
+src/
+  auth.ts                  Auth.js yapılandırması
+  db/schema.ts             Tüm tablolar (profil, başvurular, CV versiyonları…)
+  app/(auth)/              /login, /register
+  app/(app)/               Giriş gerektiren sayfalar: /tracker, /profile, /settings
+drizzle/                   Üretilen SQL migration'ları
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Geliştirici notları
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **Oturum kontrolü:** `(app)/layout.tsx` içindeki `AuthGate` anonim kullanıcıyı `/login`'e yönlendirir. Cache Components nedeniyle sayfaların *statik* kısmı herkese açıktır; kullanıcıya özel veriyi her zaman `await auth()` sonrası, istek anında oku.
+- **"Yalan yok" kuralı:** CV, yalnızca `profile_item` kayıtlarından seçilerek ve yeniden ifade edilerek üretilir. AI profilde olmayan bilgi ekleyemez.

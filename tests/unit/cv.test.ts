@@ -211,6 +211,22 @@ t("a tr rewrite is grounded against the localized (translated) text, not only th
   const invented = applyRewrite(trDraft, [{ profileItemId: withTr.id, text: "Kubernetes ile 99 servis kurdum." }], [withTr], "tr");
   assert.equal(invented[0].origin, "profile"); assert.ok(invented[0].flagged.includes("99"));
 });
+t("tr rewrites: an invented Turkish company is flagged and reverted, reusing the source's names is accepted", () => {
+  const trSrc = src({ type: "experience", title: "Yazılım Mühendisi", organization: "Türk Telekom", locale: "tr",
+    description: "Fatura sistemini Ankara ekibiyle geliştirdim ve hataları %40 azalttım.", skills: ["TypeScript"] });
+  const trDraft = buildDraftItems([trSrc], null, "", "tr");
+  const bad = applyRewrite(trDraft, [{ profileItemId: trSrc.id, text: "Fatura sistemini Şişecam için Ankara'da geliştirdim." }], [trSrc], "tr");
+  assert.equal(bad[0].origin, "profile"); assert.equal(bad[0].text, trSrc.description);
+  assert.deepEqual(bad[0].flagged, ["Şişecam"]);
+  const lower = applyRewrite(trDraft, [{ profileItemId: trSrc.id, text: "Fatura sistemini kubernetes üzerinde geliştirdim." }], [trSrc], "tr");
+  assert.deepEqual(lower[0].flagged, ["kubernetes"]);
+  const ok = applyRewrite(trDraft, [{ profileItemId: trSrc.id, text: "Türk Telekom için Ankara'da fatura sistemini TypeScript ile geliştirdim; hataları %40 azalttım." }], [trSrc], "tr");
+  assert.equal(ok[0].origin, "model"); assert.deepEqual(ok[0].flagged, []);
+  const first = applyRewrite(trDraft, [{ profileItemId: trSrc.id, text: "Trendyol'da fatura sistemini geliştirdim." }], [trSrc], "tr");
+  assert.deepEqual(first[0].flagged, ["Trendyol"]); assert.equal(first[0].origin, "profile");
+  const start = applyRewrite(trDraft, [{ profileItemId: trSrc.id, text: "Geliştirdim: Ankara ekibiyle fatura sistemini ve hataların %40 azalmasını." }], [trSrc], "tr");
+  assert.equal(start[0].origin, "model", "a sentence starting with a capitalised Turkish verb is fine");
+});
 t("a rewrite that was model text and is now rejected goes back to the original", () => {
   const first = applyRewrite(d0, [{ profileItemId: job.id, text: "Built the billing API." }], sources, "en");
   assert.equal(byId(first, job.id).origin, "model");

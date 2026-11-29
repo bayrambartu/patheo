@@ -11,6 +11,7 @@ import { CreateCv } from "./_components/create-cv";
 import { CvEditor } from "./_components/cv-editor";
 import { CvPreview } from "./_components/cv-preview";
 import { NoCvHeading } from "./_components/no-cv-heading";
+import { UnsupportedChars } from "./_components/unsupported-chars";
 import { CvToolbar } from "./_components/cv-toolbar";
 
 export const metadata = { title: "Tailored CV · Patheo" };
@@ -32,7 +33,7 @@ export default async function CvPage({
     typeof requested === "string" ? requested : undefined,
   );
   if (!data) notFound();
-  const { application, locale, cv, versions, stale, hasAnalysis, rewordAvailable, profileEmpty } = data;
+  const { application, locale, cv, versions, stale, hasAnalysis, rewordAvailable, profileEmpty, unsupportedChars } = data;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -79,7 +80,7 @@ export default async function CvPage({
           aria-labelledby="no-cv"
           className="max-w-prose space-y-4 rounded-xl border bg-card p-5 text-card-foreground"
         >
-          <NoCvHeading>No {LOCALE_LABELS[locale]} CV for this application yet</NoCvHeading>
+          <NoCvHeading applicationId={application.id} locale={locale}>No {LOCALE_LABELS[locale]} CV for this application yet</NoCvHeading>
           {profileEmpty ? (
             <p className="text-sm text-muted-foreground">
               Your profile has no entries yet, so there is nothing to build a CV from.{" "}
@@ -126,13 +127,16 @@ export default async function CvPage({
                   </Badge>
                 )}
               </div>
-              <CvToolbar cvId={cv.id} status={cv.status} rewordAvailable={rewordAvailable} />
+              <CvToolbar cvId={cv.id} applicationId={application.id} locale={cv.locale} status={cv.status} rewordAvailable={rewordAvailable} />
               {cv.status === "draft" && (
                 <CvEditor cvId={cv.id} locale={cv.locale} items={cv.items} />
               )}
             </div>
             <div className="min-w-0">
-              <CvPreview cv={cv} />
+              <div className="space-y-3">
+                <UnsupportedChars chars={unsupportedChars} approved={cv.status === "approved"} />
+                <CvPreview cv={cv} />
+              </div>
             </div>
           </div>
         </>

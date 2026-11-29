@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, PageSizes, rgb, type PDFFont, type PDFPage } from "pdf-lib";
-import { layoutCv, type CvBlock, type CvDocument } from "./cv";
+import { cvPlainText, layoutCv, type CvBlock, type CvDocument } from "./cv";
+import { stripInvisible } from "./text";
 
 /**
  * Renders an approved CV as an A4 PDF. One column, no icons, tables or images
@@ -59,20 +60,73 @@ function loadFonts() {
 
 type Fonts = { regular: PDFFont; bold: PDFFont };
 
-/** Invisible characters (zero-width space, joiners, word joiner, BOM, combining grapheme joiner, soft hyphen). */
-const INVISIBLE = /[\u200b\u200c\u200d\u2060\ufeff\u034f\u00ad]/g;
+/** Embeds both faces the way every render does (one place, so the support check and the drawing agree). */
+async function embedFonts(pdf: PDFDocument): Promise<Fonts> {
+  const bytes = await loadFonts();
+  pdf.registerFontkit(fontkit);
+  return {
+    regular: await pdf.embedFont(bytes.regular, { subset: true, features: LAYOUT_FEATURES }),
+    bold: await pdf.embedFont(bytes.bold, { subset: true, features: LAYOUT_FEATURES }),
+  };
+}
+
+/** Code points both faces can draw: a character missing from either one is unsupported. */
+function supportedCodePoints(fonts: Fonts): Set<number> {
+  const bold = new Set(fonts.bold.getCharacterSet());
+  return new Set(fonts.regular.getCharacterSet().filter((cp) => bold.has(cp)));
+}
+
+let supportedCache: Promise<Set<number>> | null = null;
+
+/** The supported set for the validation path, computed once from the same cached font bytes. */
+function loadSupported() {
+  if (!supportedCache) {
+    supportedCache = PDFDocument.create()
+      .then(async (pdf) => supportedCodePoints(await embedFonts(pdf)))
+      .catch((error) => {
+        supportedCache = null; // do not cache a failure
+        throw error;
+      });
+  }
+  return supportedCache;
+}
 
 /**
- * Invisible characters are dropped (the font would draw them as a space with a
- * real advance, so "Linked\u200bIn" would print as "Linked In"); control
- * characters become spaces; characters the font cannot draw become "?".
+ * The rules before any glyph lookup, shared by drawing and by the warning:
+ * NFC (so every Turkish letter is one glyph), invisible characters dropped (the
+ * font would draw them as a space with a real advance, so "Linked\u200bIn" would
+ * print as "Linked In"), control characters turned into spaces.
  */
+function normalizeForPdf(text: string): string {
+  return stripInvisible(text.normalize("NFC")).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ");
+}
+
+/** Whether `ch` (one code point of normalised text) is printed as "?". Whitespace never is: it only separates words. */
+function isReplaced(ch: string, supported: Set<number>): boolean {
+  return !/\s/.test(ch) && !supported.has(ch.codePointAt(0)!);
+}
+
+/** Characters the font cannot draw become "?". */
 function printable(text: string, supported: Set<number>): string {
   let out = "";
-  for (const ch of text.normalize("NFC").replace(INVISIBLE, "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ")) {
-    out += supported.has(ch.codePointAt(0)!) ? ch : "?";
-  }
+  for (const ch of normalizeForPdf(text)) out += isReplaced(ch, supported) ? "?" : ch;
   return out;
+}
+
+/**
+ * The distinct visible characters of the CV's text that the PDF would print as
+ * "?", in first-seen order. Uses the same normalisation, the same font files and
+ * the same support rule as renderCvPdf, so the warning matches the download.
+ */
+export async function unsupportedPdfChars(
+  doc: Pick<CvDocument, "locale" | "header" | "items">,
+): Promise<string[]> {
+  const supported = await loadSupported();
+  const seen = new Set<string>();
+  for (const ch of normalizeForPdf(cvPlainText(layoutCv(doc)))) {
+    if (isReplaced(ch, supported)) seen.add(ch);
+  }
+  return [...seen];
 }
 
 /**
@@ -160,8 +214,7 @@ class Writer {
     private pdf: PDFDocument,
     private fonts: Fonts,
   ) {
-    // Both faces come from one family and cover the same characters.
-    this.supported = new Set(fonts.regular.getCharacterSet());
+    this.supported = supportedCodePoints(fonts);
     this.measure = { regular: new Measurer(fonts.regular), bold: new Measurer(fonts.bold) };
     this.newPage();
   }
@@ -308,13 +361,8 @@ function drawBlocks(w: Writer, blocks: CvBlock[]) {
 export async function renderCvPdf(
   doc: Pick<CvDocument, "locale" | "header" | "items">,
 ): Promise<Uint8Array> {
-  const bytes = await loadFonts();
   const pdf = await PDFDocument.create();
-  pdf.registerFontkit(fontkit);
-  const fonts: Fonts = {
-    regular: await pdf.embedFont(bytes.regular, { subset: true, features: LAYOUT_FEATURES }),
-    bold: await pdf.embedFont(bytes.bold, { subset: true, features: LAYOUT_FEATURES }),
-  };
+  const fonts = await embedFonts(pdf);
 
   const blocks = layoutCv(doc);
   drawBlocks(new Writer(pdf, fonts), blocks);

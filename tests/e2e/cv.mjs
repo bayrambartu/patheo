@@ -72,6 +72,21 @@ const take = async (cvId) => {
   captured.last = null;
   return { ...r, cvId };
 };
+/**
+ * Focus a control, wait until the page is not busy with an earlier action (the editor ignores key presses
+ * while pending, by design: the control is aria-disabled or disabled), then press the key.
+ */
+const pressWhenReady = async (loc, key) => {
+  await loc.focus();
+  await until(async () => (await loc.getAttribute("aria-disabled")) !== "true" && !(await loc.isDisabled()), "the control to be ready (no action pending)", 20000);
+  await loc.focus();
+  await page.keyboard.press(key);
+};
+/** A mouse click that waits until no earlier action is pending (pending controls ignore clicks by design). */
+const clickReady = async (loc) => {
+  await until(async () => (await loc.getAttribute("aria-disabled")) !== "true" && !(await loc.isDisabled()), "the control to be ready (no action pending)", 20000);
+  await loc.click();
+};
 /** Replays a captured server action with another context's cookies, optionally against a different CV id. */
 const replay = (ctx, req, swap) => {
   const h = { ...req.headers }; delete h.cookie; delete h["content-length"];
@@ -160,7 +175,7 @@ await step("setup: contact details on the profile page, applications logged, ana
   await page.getByLabel("Phone").fill("+90 555 123 45 67");
   await page.getByLabel("Location").fill("İstanbul, Türkiye");
   await page.getByLabel("GitHub").fill("https://github.com/ayse-cv");
-  await page.getByRole("button", { name: "Save basics" }).click();
+  await clickReady(page.getByRole("button", { name: "Save basics" }));
   await page.getByRole("status").filter({ hasText: "Saved" }).waitFor();
   await logApp(page, { company: "Acme", posting: POSTING });
   await logApp(page, { company: "IsoCo" });
@@ -224,7 +239,7 @@ let toggleReq, moveReq, editReq;
 await step("[3] toggling an entry off removes it from the preview, persists in the DB and across a reload", async () => {
   // Catches: toggle not saved, or the preview not following the data.
   captured.last = null;
-  await page.locator(`#cv-include-${ids.e2}`).click();
+  await clickReady(page.locator(`#cv-include-${ids.e2}`));
   await until(() => !cvItems(CV).find((i) => i.profileItemId === ids.e2).included, "toggle saved");
   toggleReq = await take(CV);
   await previewWait(page, (t) => !t.includes("Data Analyst"), "Data Analyst to leave the preview");
@@ -232,14 +247,14 @@ await step("[3] toggling an entry off removes it from the preview, persists in t
   lacks(await previewText(page), "Data Analyst", "preview after reload");
   eq(await rowChecked(page, ids.e2), false, "checkbox after reload");
   has(norm(await page.locator(`#cv-include-${ids.e2}`).locator("xpath=ancestor::li").innerText()), "Left out", "badge");
-  await page.locator(`#cv-include-${ids.e2}`).click();
+  await clickReady(page.locator(`#cv-include-${ids.e2}`));
   await until(() => cvItems(CV).find((i) => i.profileItemId === ids.e2).included, "toggle back saved");
   await previewWait(page, (t) => t.includes("Data Analyst"), "Data Analyst back in the preview");
 });
 await step("[3] Move down / Move up change the order in the preview and the DB and survive a reload", async () => {
   // Catches: move acting on the wrong entry, or only visually.
   captured.last = null;
-  await page.getByRole("button", { name: "Move down: Backend Engineer, Çağdaş Yazılım", exact: true }).click();
+  await clickReady(page.getByRole("button", { name: "Move down: Backend Engineer, Çağdaş Yazılım", exact: true }));
   await until(() => inSection(CV, "experience")[0].title === "Data Analyst", "move saved");
   moveReq = await take(CV);
   await previewWait(page, (t) => t.indexOf("Data Analyst") < t.indexOf("Backend Engineer"), "the preview to reorder");
@@ -247,17 +262,17 @@ await step("[3] Move down / Move up change the order in the preview and the DB a
   deepEq(inSection(CV, "experience").map((i) => i.title), ["Data Analyst", "Backend Engineer", "Barista"], "db");
   const t2 = norm(await previewText(page));
   if (t2.indexOf("Data Analyst") > t2.indexOf("Backend Engineer")) throw new Error("order lost on reload");
-  await page.getByRole("button", { name: "Move up: Backend Engineer, Çağdaş Yazılım", exact: true }).click();
+  await clickReady(page.getByRole("button", { name: "Move up: Backend Engineer, Çağdaş Yazılım", exact: true }));
   await until(() => inSection(CV, "experience")[0].title === "Backend Engineer", "move up saved");
   eq(await page.getByRole("button", { name: "Move up: Backend Engineer, Çağdaş Yazılım", exact: true }).isDisabled(), true, "first entry cannot move up");
 });
 await step("[3] Edit text: preview shows it, badge 'Your edit', origin 'user'; 'Use my profile wording' resets; both survive a reload", async () => {
   // Catches: edit lost, origin not recorded (the model-safety rules depend on it), reset not restoring the profile text.
   const li = page.locator(`#cv-include-${ids.e1}`).locator("xpath=ancestor::li");
-  await page.getByRole("button", { name: "Edit text: Backend Engineer, Çağdaş Yazılım", exact: true }).click();
+  await clickReady(page.getByRole("button", { name: "Edit text: Backend Engineer, Çağdaş Yazılım", exact: true }));
   await page.getByLabel("Text for Backend Engineer, Çağdaş Yazılım").fill("Built billing for my own customers.\nSecond line of my own.");
   captured.last = null;
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await clickReady(page.getByRole("button", { name: "Save", exact: true }));
   await until(() => cvItems(CV).find((i) => i.profileItemId === ids.e1).origin === "user", "edit saved");
   editReq = await take(CV);
   await previewWait(page, (t) => t.includes("Built billing for my own customers."), "the edit in the preview");
@@ -265,8 +280,8 @@ await step("[3] Edit text: preview shows it, badge 'Your edit', origin 'user'; '
   await page.reload();
   has(await previewText(page), "Second line of my own.", "preview after reload");
   eq(cvItems(CV).find((i) => i.profileItemId === ids.e1).text, "Built billing for my own customers.\nSecond line of my own.", "db text");
-  await page.getByRole("button", { name: "Edit text: Backend Engineer, Çağdaş Yazılım", exact: true }).click();
-  await page.getByRole("button", { name: "Use my profile wording" }).click();
+  await clickReady(page.getByRole("button", { name: "Edit text: Backend Engineer, Çağdaş Yazılım", exact: true }));
+  await clickReady(page.getByRole("button", { name: "Use my profile wording" }));
   await until(() => cvItems(CV).find((i) => i.profileItemId === ids.e1).origin === "profile", "reset saved");
   await page.reload();
   const t = await previewText(page);
@@ -274,9 +289,9 @@ await step("[3] Edit text: preview shows it, badge 'Your edit', origin 'user'; '
   eq(await page.getByText("Your edit").count(), 0, "badge gone");
   eq(cvItems(CV).find((i) => i.profileItemId === ids.e1).text, "Built the billing API. Reduced errors by 40%.", "db text after reset");
   // leave a user edit with Turkish characters for the PDF checks
-  await page.getByRole("button", { name: "Edit text: Backend Engineer, Çağdaş Yazılım", exact: true }).click();
+  await clickReady(page.getByRole("button", { name: "Edit text: Backend Engineer, Çağdaş Yazılım", exact: true }));
   await page.getByLabel("Text for Backend Engineer, Çağdaş Yazılım").fill(`Built the billing API for ${TURKISH} customers.\nReduced errors by 40%.`);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await clickReady(page.getByRole("button", { name: "Save", exact: true }));
   await until(() => cvItems(CV).find((i) => i.profileItemId === ids.e1).origin === "user", "second edit saved");
   await previewWait(page, (t) => t.includes("customers."), "the second edit in the preview");
 });
@@ -293,10 +308,10 @@ console.log("== Approval");
 let approvedSnapshot;
 await step("[3] Approve (with confirmation) freezes the CV: banner, no editing controls, status and approved_at set", async () => {
   // Catches: approve without confirm, editing controls left on an approved CV, approved_at missing.
-  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await clickReady(page.getByRole("button", { name: "Approve", exact: true }));
   await page.getByRole("group", { name: "Confirm approval" }).waitFor();
   eq(sql(`select status from cv_version where id='${CV}'`), "draft", "still draft before confirming");
-  await page.getByRole("button", { name: "Yes, approve" }).click();
+  await clickReady(page.getByRole("button", { name: "Yes, approve" }));
   await page.getByText(/Approved on/).waitFor();
   eq(sql(`select status||'|'||(approved_at is not null) from cv_version where id='${CV}'`), "approved|true", "db");
   eq(await page.locator('input[type="checkbox"]').count(), 0, "checkboxes");
@@ -396,8 +411,8 @@ await step("[4] TR CV: Turkish headings and 'Halen', PDF text equals the preview
   CV_TR = cvRow(ACME, "tr");
   const t = await previewText(page);
   has(t, "Deneyim", "heading"); has(t, "Halen", "present"); has(t, "Eğitim", "education heading");
-  await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await page.getByRole("button", { name: "Yes, approve" }).click();
+  await clickReady(page.getByRole("button", { name: "Approve", exact: true }));
+  await clickReady(page.getByRole("button", { name: "Yes, approve" }));
   await page.getByText(/Approved on/).waitFor();
   await checkPdf(page, ctxA, CV_TR, { turkish: true });
   // the language switch marks the current one
@@ -444,9 +459,8 @@ await step("keyboard only: Move down on a section's first entry keeps focus on a
   const first = inSection(isoCv, "experience")[0];
   const firstId = first.profileItemId;
   const firstLabel = label({ title: first.title, org: first.organization });
-  await page.locator(`#cv-down-${firstId}`).focus();
   captured.last = null;
-  await page.keyboard.press("Enter");
+  await pressWhenReady(page.locator(`#cv-down-${firstId}`), "Enter");
   await until(() => inSection(isoCv, "experience")[0].profileItemId !== firstId, "order changed");
   isoMove = await take(isoCv);
   await page.waitForFunction((id) => [`cv-up-${id}`, `cv-down-${id}`].includes(document.activeElement?.id), firstId, { timeout: 5000 })
@@ -454,46 +468,39 @@ await step("keyboard only: Move down on a section's first entry keeps focus on a
 });
 await step("keyboard only: toggle with Space, edit with Enter/typing, both saved", async () => {
   const e = inSection(isoCv, "experience").find((i) => i.title === "Barista");
-  await page.locator(`#cv-include-${e.profileItemId}`).focus();
   captured.last = null;
-  await page.keyboard.press("Space");
+  await pressWhenReady(page.locator(`#cv-include-${e.profileItemId}`), "Space");
   await until(() => !cvItems(isoCv).find((i) => i.profileItemId === e.profileItemId).included, "toggle saved");
   isoToggle = await take(isoCv);
   await until(async () => (await page.evaluate(() => document.activeElement?.id)) === `cv-include-${e.profileItemId}`, "focus stays on the checkbox");
-  await page.keyboard.press("Space");
+  await pressWhenReady(page.locator(`#cv-include-${e.profileItemId}`), "Space");
   await until(() => cvItems(isoCv).find((i) => i.profileItemId === e.profileItemId).included, "toggle back saved");
   captured.last = null;
-  await page.locator(`#cv-edit-${e.profileItemId}`).focus();
-  await page.keyboard.press("Enter");
+  await pressWhenReady(page.locator(`#cv-edit-${e.profileItemId}`), "Enter");
   await until(async () => (await page.evaluate(() => document.activeElement?.tagName)) === "TEXTAREA", "textarea focused");
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type("Typed by keyboard.");
-  await page.getByRole("button", { name: "Save", exact: true }).focus();
-  await page.keyboard.press("Enter");
+  await pressWhenReady(page.getByRole("button", { name: "Save", exact: true }), "Enter");
   await until(() => cvItems(isoCv).find((i) => i.profileItemId === e.profileItemId).text === "Typed by keyboard.", "edit saved");
   isoEdit = await take(isoCv);
   await until(async () => (await page.evaluate(() => document.activeElement?.id)) === `cv-edit-${e.profileItemId}`, "focus back on Edit text");
 });
 await step("keyboard only: after Approve focus is on the 'Download PDF' link", async () => {
   // Catches: focus lost when the Approve button disappears.
-  await page.getByRole("button", { name: "Approve", exact: true }).focus();
-  await page.keyboard.press("Enter");
+  await pressWhenReady(page.getByRole("button", { name: "Approve", exact: true }), "Enter");
   await page.getByRole("group", { name: "Confirm approval" }).waitFor();
-  await page.getByRole("button", { name: "Yes, approve" }).focus();
   captured.last = null;
-  await page.keyboard.press("Enter");
+  await pressWhenReady(page.getByRole("button", { name: "Yes, approve" }), "Enter");
   await until(() => sql(`select status from cv_version where id='${isoCv}'`) === "approved", "approved");
   isoApprove = await take(isoCv);
   await until(async () => (await page.evaluate(() => document.activeElement?.textContent?.trim() + "|" + document.activeElement?.tagName)) === "Download PDF|A", "focus on Download PDF");
 });
 await step("keyboard only: after Delete focus is on the 'No … CV' heading", async () => {
   // Catches: focus lost when the whole CV view is replaced.
-  await page.getByRole("button", { name: "Delete", exact: true }).focus();
-  await page.keyboard.press("Enter");
+  await pressWhenReady(page.getByRole("button", { name: "Delete", exact: true }), "Enter");
   await page.getByRole("group", { name: "Confirm delete" }).waitFor();
-  await page.getByRole("button", { name: "Yes, delete" }).focus();
   captured.last = null;
-  await page.keyboard.press("Enter");
+  await pressWhenReady(page.getByRole("button", { name: "Yes, delete" }), "Enter");
   await until(() => sql(`select count(*) from cv_version where id='${isoCv}'`) === "0", "deleted");
   isoDelete = await take(isoCv);
   await until(async () => (await page.evaluate(() => document.activeElement?.id)) === "no-cv", "focus on the no-CV heading");
@@ -517,6 +524,9 @@ await step("[5] B cannot create a CV on A's application (forged create): nothing
 });
 await step("[5] A recreates the draft; B's and anonymous replays of A's toggle, move, edit, approve and delete change nothing", async () => {
   // Catches: any one of the actions not scoping by owner (CV ids are UUIDs, so the realistic attack is a leaked or logged id).
+  for (const [n, r] of Object.entries({ isoCreate, isoToggle, isoMove, isoEdit, isoApprove, isoDelete })) {
+    if (!r) throw new Error(`the ${n} request was never captured (an earlier keyboard step failed): cannot replay it`);
+  }
   await page.goto(cvUrl(ISO));
   await page.getByRole("button", { name: "Create CV" }).click();
   await page.getByText("Draft, not approved yet").waitFor();
@@ -591,12 +601,12 @@ if (MODE === "off") {
     await createCv(page, aid);
     R1 = cvRow(aid);
     // user-edit e2 first
-    await page.getByRole("button", { name: "Edit text: Data Analyst, Beta Analytics", exact: true }).click();
+    await clickReady(page.getByRole("button", { name: "Edit text: Data Analyst, Beta Analytics", exact: true }));
     await page.getByLabel("Text for Data Analyst, Beta Analytics").fill("My own wording. Two sentences here.");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await clickReady(page.getByRole("button", { name: "Save", exact: true }));
     await until(() => cvItems(R1).find((i) => i.profileItemId === ids.e2).origin === "user", "edit saved");
     captured.last = null;
-    await page.getByRole("button", { name: "Reword for this job" }).click();
+    await clickReady(page.getByRole("button", { name: "Reword for this job" }));
     await until(() => usageRows(emailA) === "1", "usage row");
     rewordReq = await take(R1);
     await page.getByText("Rewording finished").waitFor();
@@ -618,7 +628,7 @@ if (MODE === "off") {
     const aid = appId("Invent", emailA);
     await createCv(page, aid);
     const cid = cvRow(aid);
-    await page.getByRole("button", { name: "Reword for this job" }).click();
+    await clickReady(page.getByRole("button", { name: "Reword for this job" }));
     await until(() => usageRows(emailA) === "2", "usage row 2");
     await page.getByText("Rewording finished").waitFor();
     const items = cvItems(cid);
@@ -633,8 +643,8 @@ if (MODE === "off") {
     has(warn, "37", "warning names the number"); has(warn, "Kubernetes", "warning names the technology");
     lacks(await previewText(page), "Kubernetes", "preview");
     await page.screenshot({ path: join(SHOTS, "c03-flagged.png"), fullPage: true });
-    await page.getByRole("button", { name: "Approve", exact: true }).click();
-    await page.getByRole("button", { name: "Yes, approve" }).click();
+    await clickReady(page.getByRole("button", { name: "Approve", exact: true }));
+    await clickReady(page.getByRole("button", { name: "Yes, approve" }));
     await page.getByText(/Approved on/).waitFor();
     const res = await ctxA.request.get(`${BASE}/api/cv/${cid}/pdf`);
     eq(res.status(), 200, "pdf");
@@ -646,10 +656,10 @@ if (MODE === "off") {
     // Catches: unlimited spend on rewrites.
     const aid = appId("Reword1", emailA);
     await page.goto(cvUrl(aid));
-    await page.getByRole("button", { name: "Reword for this job" }).click();
+    await clickReady(page.getByRole("button", { name: "Reword for this job" }));
     await until(() => usageRows(emailA) === "3", "third usage row");
     await page.getByText("Rewording finished").waitFor();
-    await page.getByRole("button", { name: "Reword for this job" }).click();
+    await clickReady(page.getByRole("button", { name: "Reword for this job" }));
     await page.getByRole("alert").filter({ hasText: "used this month's 3 AI requests" }).waitFor();
     eq(usageRows(emailA), "3", "usage unchanged");
     const res = await replay(ctxA, rewordReq);

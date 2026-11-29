@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { cvPlainText, layoutCv, type CvHeader, type CvItem } from "../../src/lib/cv";
-import { PDF_MARGIN, renderCvPdf } from "../../src/lib/cv-pdf";
+import { PDF_MARGIN, renderCvPdf, unsupportedPdfChars } from "../../src/lib/cv-pdf";
 
 const TURKISH = "ğ Ğ ş Ş ı İ ö Ö ü Ü ç Ç";
 const PAGE_W = 595.28, PAGE_H = 841.89;
@@ -171,6 +171,60 @@ t("a maximal CV (200 entries x 2000 chars, Turkish text, long tokens) renders wi
   assert.ok(cpuMs < 8000, `took ${cpuMs} ms of CPU`);
   const pages = await extract(bytes, 3);
   for (const p of pages) for (const i of p.items) assert.ok(i.x + i.width <= PAGE_W - PDF_MARGIN + 1, `overflow on a maximal CV: ${i.str.slice(0, 20)}`);
+});
+
+console.log("== unsupported characters");
+const docWith = (title: string, text: string, name = "Ada") => ({ locale: "en" as const, header: header(name), items: [
+  item({ profileItemId: "1", type: "project", title, organization: "Acme", skills: ["Go"], text }),
+] });
+
+t("unsupportedPdfChars: Latin, every Turkish letter and common punctuation are all supported", async () => {
+  const doc = docWith(`Engineer ${TURKISH} – • ’ “ ” €`, `Worked in İstanbul, Çağdaş Ürünler: ${TURKISH}\n• Shipped it – “on time” for €5k ’s\tfine`, "Ayşe Çağlar Öztürk");
+  assert.deepEqual(await unsupportedPdfChars(doc), []);
+  assert.deepEqual(await unsupportedPdfChars(trDoc), []);
+});
+
+t("unsupportedPdfChars: lists each missing character once, in first-seen order", async () => {
+  const doc = docWith("Lead", "★ Award 😀 ★ and 😀 again");
+  assert.deepEqual(await unsupportedPdfChars(doc), ["★", "😀"]);
+  // Title and header count too, and order follows the printed text (header first).
+  assert.deepEqual(await unsupportedPdfChars(docWith("日本 ★", "ok", "Zoë ☆")), ["☆", "日", "本", "★"]);
+});
+
+t("unsupportedPdfChars: spaces, control and invisible characters are never listed", async () => {
+  const invisible = "\u200b\u200c\u200d\u2060\ufeff\u034f\u00ad";
+  const doc = docWith(`Linked${invisible}In`, `a\u00a0b\u2003c\u3000d\te\u0007f\u2028g Fast\u200ber co\u00adoperate`);
+  assert.deepEqual(await unsupportedPdfChars(doc), []);
+  // ...but a real missing character next to them is still found.
+  assert.deepEqual(await unsupportedPdfChars(docWith(`★${invisible}`, "x\u200b😀")), ["★", "😀"]);
+});
+
+t("unsupportedPdfChars: variation selectors, direction marks and tag characters are invisible, not listed or printed as ?", async () => {
+  const doc = docWith("✔\ufe0f Shipped \u2764\ufe0e", "a\u200eb\u200fc \u202ad\u202e \u2066e\u2069 flag\u{e0067}\u{e007f}");
+  assert.deepEqual(await unsupportedPdfChars(doc), []);
+  const got = textOf(await extract(await renderCvPdf(doc)));
+  assert.ok(!got.includes("?"), got);
+  assert.ok(got.includes("✔ Shipped"), got);
+  assert.ok(got.includes("abc d e flag"), got);
+});
+
+t("unsupportedPdfChars: an excluded entry is not scanned (it is not in the PDF)", async () => {
+  const doc = { ...enDoc, items: [...enDoc.items, item({ profileItemId: "9", type: "project", title: "Hidden ★", included: false, text: "😀" })] };
+  assert.deepEqual(await unsupportedPdfChars(doc), []);
+});
+
+t("unsupportedPdfChars matches the render: every listed character prints as ?, a supported one does not", async () => {
+  const doc = docWith("Mixed ★ İş ğ", "😀 Çağdaş – “ok” ☆ ü", "Ayşe ☆");
+  const missing = await unsupportedPdfChars(doc);
+  assert.deepEqual(missing, ["☆", "★", "😀"]);
+  const got = textOf(await extract(await renderCvPdf(doc)));
+  for (const ch of missing) assert.ok(!got.includes(ch), `${ch} must not appear in the PDF`);
+  assert.ok(got.includes("Mixed ? İş ğ"), got);
+  assert.ok(got.includes("? Çağdaş – “ok” ? ü"), got);
+  assert.ok(got.includes("Ayşe ?"), got);
+  // Same text with only supported characters keeps every character and gains no "?".
+  const ok = textOf(await extract(await renderCvPdf(docWith("Mixed İş ğ", "Çağdaş – “ok” ü", "Ayşe"))));
+  assert.ok(!ok.includes("?"), ok);
 });
 
 chain.then(() => console.log(`\nALL ${n} CHECKS PASSED`));

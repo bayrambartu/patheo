@@ -26,7 +26,21 @@ export function useCvAction() {
 }
 
 /**
- * One-shot flag: set right after the user deletes a CV from this page, read and
- * cleared by the no-CV heading so focus lands there (never on a normal load).
+ * One-shot hint: the user just deleted the CV of this application and locale
+ * here, so the no-CV heading for exactly that page takes focus. Expires after
+ * 10 s so a later unrelated visit never steals focus.
  */
-export const deleteFocus = { pending: false };
+export const deleteFocus: { target: { applicationId: string; locale: string; at: number } | null } = {
+  target: null,
+};
+
+export function markDeleted(applicationId: string, locale: string) {
+  deleteFocus.target = { applicationId, locale, at: Date.now() };
+}
+
+/** True once, only for the matching page and only while fresh. */
+export function consumeDeleted(applicationId: string, locale: string) {
+  const t = deleteFocus.target;
+  deleteFocus.target = null;
+  return Boolean(t && t.applicationId === applicationId && t.locale === locale && Date.now() - t.at < 10_000);
+}

@@ -5,16 +5,20 @@ import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { approveCvAction, deleteCvAction, rewordCvAction } from "../actions";
 import { CvError } from "./cv-error";
-import { deleteFocus, useCvAction } from "./use-cv-action";
+import { markDeleted, useCvAction } from "./use-cv-action";
 
 type Confirm = "approve" | "delete" | null;
 
 export function CvToolbar({
   cvId,
+  applicationId,
+  locale,
   status,
   rewordAvailable,
 }: {
   cvId: string;
+  applicationId: string;
+  locale: string;
   status: "draft" | "approved";
   rewordAvailable: boolean;
 }) {
@@ -142,7 +146,7 @@ export function CvToolbar({
             aria-disabled={pending || undefined}
             onClick={() =>
               run(() => deleteCvAction(cvId), () => {
-                deleteFocus.pending = true;
+                markDeleted(applicationId, locale);
                 setConfirm(null);
               })
             }

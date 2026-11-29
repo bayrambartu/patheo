@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { applications, cvVersions, jobAnalyses, profileItems, users } from "@/db/schema";
 import { buildCvHeader, type CvDocument, type CvHeader, type CvRewriter, type CvSourceItem, type CvStatus } from "./cv";
 import { hashCvInputs } from "./cv-hash";
+import { unsupportedPdfChars } from "./cv-pdf";
 import { fixtureRewriter } from "./fixture-rewriter";
 import { getProfile } from "./profile";
 import { LOCALES, type Locale } from "./profile-items";
@@ -80,6 +81,13 @@ export type CvPageData = {
   rewordAvailable: boolean;
   /** The user has no profile entries at all (nothing to build from). */
   profileEmpty: boolean;
+  /**
+   * Distinct visible characters in the shown CV's text that the PDF font cannot
+   * print (they come out as "?"), in first-seen order. Invisible characters the
+   * PDF drops on purpose (zero-width, soft hyphen) are not listed. [] without a CV.
+   * CONTRACT (orchestrator): computed with cv-pdf.ts by the backend (T6).
+   */
+  unsupportedChars: string[];
 };
 
 type CvRow = typeof cvVersions.$inferSelect;
@@ -129,15 +137,24 @@ export async function getCvPageData(
   const stale =
     !!row && row.inputsHash !== hashCvInputs(app.postingText ?? "", items, header);
 
+  const cv = row ? toCvDocument(row) : null;
+  // A font problem must not take the whole page down: no warning is better than a 500.
+  const unsupportedChars = cv
+    ? await unsupportedPdfChars(cv).catch((error) => {
+        console.error("could not check the CV for characters the PDF cannot print", error);
+        return [] as string[];
+      })
+    : [];
   return {
     application: { id: app.id, company: app.company, role: app.role },
     locale,
-    cv: row ? toCvDocument(row) : null,
+    cv,
     versions: rows.map((r) => ({ locale: r.locale, status: r.status })),
     stale,
     hasAnalysis: !!analysis,
     rewordAvailable: rewordAvailable(),
     profileEmpty: items.length === 0,
+    unsupportedChars,
   };
 }
 

@@ -10,12 +10,12 @@
  * Every action calls revalidatePath for the CV page and the application page.
  */
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { aiUsage, applications, cvVersions, jobAnalyses } from "@/db/schema";
-import { monthlyLimit, usageThisMonth } from "@/lib/analyzer";
+import { applications, cvVersions, jobAnalyses } from "@/db/schema";
+import { monthlyLimit, releaseAiUsage, reserveAiUsage } from "@/lib/analyzer";
 import {
   MAX_CV_TEXT_CHARS,
   applyRewrite,
@@ -234,18 +234,11 @@ export async function rewordCvAction(cvId: string): Promise<CvActionResult> {
     .sort((a, b) => Number(b.importance === "must") - Number(a.importance === "must"))
     .map((r) => r.text);
 
-  // Reserve the usage row BEFORE the paid call, under a per-user advisory lock,
-  // so two concurrent rewords cannot both pass the limit, and a call that
-  // succeeds is counted even if the CV is deleted or approved meanwhile.
-  const reserved = await db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
-    if ((await usageThisMonth(userId)) >= monthlyLimit()) return null;
-    const [usage] = await tx
-      .insert(aiUsage)
-      .values({ userId, kind: "cv_rewrite", applicationId: cv.applicationId })
-      .returning({ id: aiUsage.id });
-    return usage.id;
-  });
+  // Reserve the usage row BEFORE the paid call, under the per-user advisory lock
+  // shared with analyses (see reserveAiUsage), so two concurrent paid calls
+  // cannot both pass the limit, and a call that succeeds is counted even if the
+  // CV is deleted or approved meanwhile.
+  const reserved = await reserveAiUsage(userId, "cv_rewrite", cv.applicationId);
   if (!reserved) {
     return { error: `You've used this month's ${monthlyLimit()} AI requests. The limit resets on the 1st.` };
   }
@@ -267,7 +260,7 @@ export async function rewordCvAction(cvId: string): Promise<CvActionResult> {
   } catch (error) {
     console.error("cv rewrite failed", error);
     // A failed call costs nothing: release the reservation.
-    await db.delete(aiUsage).where(eq(aiUsage.id, reserved)).catch(() => {});
+    await releaseAiUsage(reserved);
     return { error: "Rewording failed. Please try again in a moment." };
   }
 

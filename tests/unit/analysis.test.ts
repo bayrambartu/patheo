@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {
-  computeFitScore, fitBand, summarize, normalizeExtracted, normalizeMatches, findUngroundedClaims, extractClaims,
+  computeFitScore, fitBand, summarize, normalizeExtracted, normalizeMatches, findUngroundedClaims, extractClaims, foldCase, KNOWN_TECHNOLOGIES,
   type JobRequirement, type RawMatch,
 } from "../../src/lib/analysis";
 
@@ -99,4 +99,86 @@ t("dotted names are checked (an invented Vue.js is caught, node.js matches)", ()
   assert.deepEqual(findUngroundedClaims("Built the UI with Vue.js.", ["Built the UI", "React"]), ["Vue.js"]);
   assert.deepEqual(findUngroundedClaims("Node.js services.", ["services in node.js"]), []);
 });
+console.log("== grounding in Turkish (and lowercase technologies)");
+const same = (got: string[], want: string[]) => assert.deepEqual([...got].sort(), [...want].sort());
+t("a Turkish rewrite that invents names and places is caught, whole tokens, nothing else", () => {
+  same(findUngroundedClaims("Projeyi Türk Telekom için Ankara'da geliştirdim ve Şişecam ile çalıştım.", ["Built the billing API."]),
+    ["Türk", "Telekom", "Ankara", "Şişecam"]);
+});
+t("Turkish suffixes after an apostrophe assert the stem, and a stem in the source is backed", () => {
+  assert.deepEqual(findUngroundedClaims("Projeyi Ankara'da geliştirdim.", ["Worked in Ankara."]), []);
+  assert.deepEqual(findUngroundedClaims("Servisleri AWS'de çalıştırdım.", ["Deployed on AWS."]), []);
+  assert.deepEqual(findUngroundedClaims("Google’ın araçlarını kullandım.", ["Used Google tools."]), []);
+  assert.deepEqual(findUngroundedClaims("Projeyi İzmir'de geliştirdim.", ["Worked in Ankara."]), ["İzmir"]);
+  assert.deepEqual(extractClaims("Servisleri AWS'de çalıştırdım.").names, ["AWS"]);
+});
+t("a company with a case suffix is a name even at the start of a sentence", () => {
+  assert.deepEqual(findUngroundedClaims("Trendyol'da ödeme servisini geliştirdim.", ["Built the billing API."]), ["Trendyol"]);
+  assert.deepEqual(findUngroundedClaims("Google'da çalıştım.", ["Worked at Google."]), []);
+  assert.deepEqual(findUngroundedClaims("Google'da çalıştım.", ["Built the billing API."]), ["Google"]);
+  assert.deepEqual(findUngroundedClaims("Twitter'ın API'sini kullandım.", ["Used the API."]), ["Twitter"]);
+  assert.deepEqual(findUngroundedClaims("Ankara’da çalıştım.", ["Built the billing API."]), ["Ankara"], "typographic apostrophe too");
+});
+t("English contractions and possessives are not names", () => {
+  assert.deepEqual(findUngroundedClaims("It's done. Let's ship. Don't wait. We're ready. They've left. I'm sure. He'd know. They'll come.", ["Built the billing API."]), []);
+  assert.deepEqual(findUngroundedClaims("Developer's tools matter. Reviewer's notes help.", ["x"]), []);
+});
+t("decomposed (NFD) text is normalised before tokenising", () => {
+  const nfd = (s: string) => s.normalize("NFD");
+  assert.notEqual(nfd("İzmir"), "İzmir");
+  assert.deepEqual(findUngroundedClaims(`Projeyi ${nfd("İzmir")} için geliştirdim.`, ["Built the billing API."]), ["İzmir"]);
+  assert.deepEqual(findUngroundedClaims(`Projeyi ${nfd("İzmir")} için geliştirdim.`, ["Worked in İzmir."]), []);
+  assert.deepEqual(findUngroundedClaims(`Şişecam ile ${nfd("Çağdaş")} çalıştım.`, ["x"]).sort(), ["Çağdaş"]);
+});
+t("invisible characters do not hide a name (the PDF prints it whole)", () => {
+  const plain = ["Built the billing API."];
+  assert.deepEqual(findUngroundedClaims("Trend\u200byol'da çalıştım.", plain), ["Trendyol"]);
+  assert.deepEqual(findUngroundedClaims("Şişe\u00adcam'da çalıştım.", plain), ["Şişecam"]);
+  assert.deepEqual(findUngroundedClaims("Trend\u200byol'da çalıştım.", ["Worked at Trendyol."]), []);
+  assert.deepEqual(findUngroundedClaims("Trendyol'da çalıştım.", ["Worked at Trend\u200byol."]), []);
+});
+t("case folding works for Turkish on both sides (İ I ı)", () => {
+  assert.deepEqual(findUngroundedClaims("Ekibim İstanbul'daydı. Ofis ISTANBUL ve istanbul.", ["Lived in İstanbul."]), []);
+  assert.deepEqual(findUngroundedClaims("Worked at IBM and later at ibm.", ["Worked at IBM."]), []);
+  assert.deepEqual(findUngroundedClaims("Takım IŞIK ile çalıştı.", ["Işık Yazılım"]), []);
+  assert.equal(foldCase("İstanbul"), "istanbul"); assert.equal(foldCase("IBM"), "ibm"); assert.equal(foldCase("Işık"), "işik");
+  assert.deepEqual(findUngroundedClaims("Joined Işık Yazılım.", ["Joined Acme."]), ["Işık", "Yazılım"]);
+});
+t("whole words are Unicode-aware: 'Ali' is not backed by 'Alişan', 'ş' is not a boundary", () => {
+  assert.deepEqual(findUngroundedClaims("Worked with Ali on it.", ["Worked with Alişan on it."]), ["Ali"]);
+  assert.deepEqual(findUngroundedClaims("Used AWS here.", ["Studied laws and rules"]), ["AWS"]);
+});
+t("lowercase technologies are claims too, in English and in Turkish", () => {
+  assert.deepEqual(findUngroundedClaims("deployed on kubernetes", ["Built the billing API."]), ["kubernetes"]);
+  assert.deepEqual(findUngroundedClaims("deployed on kubernetes", ["Ran services on Kubernetes."]), []);
+  assert.deepEqual(findUngroundedClaims("servisleri aws ve docker ile yayınladım", ["Built the billing API."]), ["aws", "docker"]);
+  assert.deepEqual(findUngroundedClaims("Kubernetes ile çalıştım.", ["Built the billing API."]), ["Kubernetes"], "even as the first word of a sentence");
+  assert.ok(KNOWN_TECHNOLOGIES.length >= 30 && KNOWN_TECHNOLOGIES.length <= 60);
+  assert.ok(KNOWN_TECHNOLOGIES.every((x) => x === x.toLowerCase()));
+});
+t("Turkish month and day names are not names", () => {
+  assert.deepEqual(findUngroundedClaims("Projeyi Ocak ayında, Mayıs sonunda ve Cuma günü teslim ettik.", ["Delivered the project."]), []);
+  assert.deepEqual(findUngroundedClaims("Eylül ve Pazartesi, Şubat ve Ağustos.", ["x"]), []);
+});
+t("numbers: Turkish %37 is the claim 37; 1.000 equals 1000; 3,5 equals 3.5 and never 35", () => {
+  assert.deepEqual(extractClaims("Maliyeti %37 azalttım.").numbers, ["37"]);
+  assert.deepEqual(findUngroundedClaims("Hataları %40 azalttım.", ["cut errors by 40%"]), []);
+  assert.deepEqual(findUngroundedClaims("1.000 müşteriye hizmet verdim.", ["Served 1000 customers."]), []);
+  assert.deepEqual(findUngroundedClaims("Served 1.000 customers.", ["Served 1,000 customers."]), []);
+  assert.deepEqual(findUngroundedClaims("Not 3,5 yıl.", ["3.5 years"]), []);
+  assert.deepEqual(findUngroundedClaims("35 kişi.", ["3.5 years"]), ["35"]);
+  assert.deepEqual(findUngroundedClaims("3.5 years", ["35 people"]), ["3.5"]);
+  assert.deepEqual(findUngroundedClaims("1.000 müşteri", ["Served 10 customers"]), ["1000"]);
+  assert.deepEqual(extractClaims("Python 3.11.2 kullandım.").numbers, ["3.11.2"]);
+});
+t("ordinary rewording is NOT flagged: English, and Turkish that only reuses the source's names", () => {
+  const en = ["Backend Engineer", "Acme", "Built the billing API and cut invoice errors by 40%.", "TypeScript, PostgreSQL"];
+  assert.deepEqual(findUngroundedClaims("Developed the billing API with TypeScript, cutting invoice errors by 40%.", en), []);
+  assert.deepEqual(findUngroundedClaims("Led the billing API work at Acme using PostgreSQL.", en), []);
+  const tr = ["Yazılım Mühendisi", "Türk Telekom", "Fatura sistemini Ankara ekibiyle geliştirdim.", "TypeScript, PostgreSQL"];
+  assert.deepEqual(findUngroundedClaims("Geliştirdim: Türk Telekom için Ankara'da fatura sistemini, TypeScript ve PostgreSQL ile.", tr), []);
+  assert.deepEqual(findUngroundedClaims("Ankara ekibiyle Türk Telekom'un fatura sistemini geliştirdim.", tr), []);
+  assert.deepEqual(findUngroundedClaims("Yazılım Mühendisi olarak Türk Telekom'da çalıştım.", tr), []);
+});
+
 console.log(`\nALL ${n} CHECKS PASSED`);

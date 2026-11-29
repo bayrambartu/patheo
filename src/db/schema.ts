@@ -16,6 +16,7 @@ import type { AdapterAccountType } from "next-auth/adapters";
 // Relative on purpose: drizzle-kit does not resolve the "@/" alias.
 import type { JobRequirement } from "../lib/analysis";
 import type { CvHeader, CvItem } from "../lib/cv";
+import type { GithubRepoSnapshot } from "../lib/github";
 import { APPLICATION_STATUSES, EVENT_TYPES } from "../lib/tracker";
 
 /* -------------------------------------------------------------------------- */
@@ -70,6 +71,11 @@ export const users = pgTable("user", {
   image: text("image"),
   /** Null for users who only ever signed in with GitHub. */
   passwordHash: text("password_hash"),
+  /**
+   * Copied into the session token at sign-in and compared on every request:
+   * bumping it (password change) signs out every existing session.
+   */
+  sessionVersion: integer("session_version").notNull().default(0),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 });
 
@@ -173,6 +179,8 @@ export const githubSnapshots = pgTable("github_snapshot", {
     .notNull()
     .default({}),
   repoCount: integer("repo_count").notNull().default(0),
+  /** The user's own public, non-fork repositories as last fetched. */
+  repos: jsonb("repos").$type<GithubRepoSnapshot[]>().notNull().default([]),
   fetchedAt: timestamp("fetched_at", { mode: "date" }).notNull().defaultNow(),
 });
 

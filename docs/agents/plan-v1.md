@@ -19,7 +19,7 @@ v1 ships with every key-free feature working: the Job Tracker, profile, fit anal
 ## Schema decision (orchestrator, C1; one migration, 0004)
 - `user.session_version integer not null default 0`.
 - `github_snapshot.repos jsonb not null default '[]'` (typed `GithubRepoSnapshot[]` in `src/lib/github.ts`).
-- `reminder`: unchanged. `due_at` stores the chosen day at 00:00 UTC.
+- `reminder`: unchanged. `due_at` stores the chosen day at 12:00 UTC (`dayToTimestamp`, like the other day columns); queries compare by day.
 
 ## Tasks
 
@@ -29,8 +29,9 @@ v1 ships with every key-free feature working: the Job Tracker, profile, fit anal
 | A1 | backend | C1 | `src/auth.ts`, `src/lib/account.ts`, `src/app/(app)/settings/actions.ts`, `src/app/api/export/route.ts`, `drizzle/**`, `tests/unit/account.test.ts` | session version check, password change/set, delete account, export |
 | B1 | backend | C1 | `src/lib/reminders.ts`, `src/lib/skills-gap.ts`, `src/app/(app)/tracker/reminder-actions.ts`, `tests/unit/reminders.test.ts`, `tests/unit/skills-gap.test.ts` | reminder rules and actions, skills-gap aggregation and loader |
 | F1 | frontend | C1 | settings page and `_components`, application page reminder card, tracker reminders panel, `/skills` page, nav link | UI for A1 and B1 |
-| G1 | backend | A1 merged | `src/lib/github.ts`, `src/lib/github-client.ts`, `src/lib/fixture-github.ts`, `src/app/(app)/settings/github-actions.ts`, `tests/unit/github.test.ts` | client interface, real fetch client, fixture, import to snapshot, proposals, confirm |
+| G1 | backend | A1 merged | `src/lib/github.ts`, `src/lib/github-client.ts`, `src/lib/fixture-github.ts`, `src/app/(app)/settings/github-actions.ts`, `tests/unit/github.test.ts` | client interface, real fetch client, fixture, import to snapshot, proposals, confirm, **disconnect GitHub** (a password change does not unlink a linked GitHub account, so the user needs a way to) |
 | G2 | frontend | G1 contract | settings GitHub section, profile import review UI | UI for G1 |
+| A2 | backend | A1 merged | `src/lib/rate-limit.ts`, `src/auth.ts`, `src/app/(auth)/actions.ts`, `drizzle/**` | sign-in and sign-up attempt limits (found missing in review V4): per email and per client IP, a fixed window counted in Postgres, generic error message, no account enumeration |
 | Q1 | qa | A1, B1, F1 | `tests/e2e/account.mjs`, `tests/e2e/reminders.mjs`, `tests/e2e/skills.mjs` | browser suites |
 | Q2 | qa | G1, G2 | `tests/e2e/github.mjs` | browser suite, fixture GitHub client |
 | V* | code-reviewer | each slice | none | verdicts |
@@ -51,3 +52,8 @@ v1 ships with every key-free feature working: the Job Tracker, profile, fit anal
 5. Skills Gap: requirements are grouped by a normalised text (case and Turkish folding). Each group shows how many applications ask for it (must-haves weigh more), whether it is missing or partial, and links to those applications. It has an empty state with no analyses and a table view. Charts use the validated colours.
 6. GitHub: only a GitHub account linked to this user is read. Forks are skipped. Proposals use GitHub's own data only: the repo name, GitHub's description verbatim, languages, technologies detected from manifest files, the repo URL and dates. Nothing is added to the profile without the user selecting it. Imported entries are `source: "github"` with the evidence URL. Re-import does not duplicate entries.
 7. `npm run verify` is green with the new suites.
+
+## Decisions during the work (orchestrator)
+- `SIGNED_OUT_REASONS["session-ended"]` stays unused in v1: an expired cookie and a never-signed-in visit can't be told apart reliably.
+- A GitHub-only account may set a password, and may delete itself by typing its name or DELETE, with only a live session. This is intended.
+- The session-version check moves to JWT decode time, because Auth.js decodes the cookie without the `jwt` callback when it links an account (review V4, blocker).

@@ -5,8 +5,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
-import { applicationEvents, applications } from "@/db/schema";
+import { applicationEvents, applications, reminders } from "@/db/schema";
 import { analyzeApplication } from "@/lib/analyzer";
+import {
+  MAX_OPEN_REMINDERS_PER_APPLICATION,
+  MAX_REMINDERS_PER_APPLICATION,
+  parseReminderForm,
+} from "@/lib/reminders";
 import { requireUserId } from "@/lib/session";
 import {
   MAX_APPLICATIONS_PER_USER,
@@ -239,4 +244,135 @@ export async function analyzeApplicationAction(
 
   refresh();
   return { ok: true, cached: result.cached };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Reminders. CONTRACT (orchestrator, plan-v1 C1); bodies by the backend (B1). */
+/*  Form fields: see parseReminderForm in src/lib/reminders.ts.               */
+/* -------------------------------------------------------------------------- */
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Serialises changes to one application's reminders until the transaction ends. */
+async function lockReminders(tx: Tx, applicationId: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"reminders:" + applicationId}))`);
+}
+
+async function reminderCounts(tx: Tx, userId: string, applicationId: string) {
+  const [row] = await tx
+    .select({
+      all: count(),
+      open: sql<number>`count(*) filter (where ${reminders.doneAt} is null)`.mapWith(Number),
+    })
+    .from(reminders)
+    .where(and(eq(reminders.applicationId, applicationId), eq(reminders.userId, userId)));
+  return row;
+}
+
+/** Adds a reminder to one of the user's applications (useActionState). */
+export async function addReminderAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const userId = await requireUserId();
+
+  const parsed = parseReminderForm(formData);
+  if (!parsed.ok) return { error: parsed.error };
+  const { applicationId, day, note } = parsed.data;
+
+  const existing = await ownApplication(userId, applicationId);
+  if (!existing) return NOT_FOUND;
+
+  // Count and insert under one per-application lock, so concurrent requests
+  // cannot slip past the limits.
+  const error = await db.transaction(async (tx) => {
+    await lockReminders(tx, existing.id);
+    const { open, all } = await reminderCounts(tx, userId, existing.id);
+    if (all >= MAX_REMINDERS_PER_APPLICATION) {
+      return `An application can have up to ${MAX_REMINDERS_PER_APPLICATION} reminders. Delete some first.`;
+    }
+    if (open >= MAX_OPEN_REMINDERS_PER_APPLICATION) {
+      return `An application can have up to ${MAX_OPEN_REMINDERS_PER_APPLICATION} open reminders. Mark some done first.`;
+    }
+    await tx.insert(reminders).values({
+      userId,
+      applicationId: existing.id,
+      dueAt: dayToTimestamp(day),
+      note,
+    });
+    return null;
+  });
+  if (error) return { error };
+
+  refresh();
+  return { ok: true };
+}
+
+const REMINDER_NOT_FOUND = { error: "Reminder not found." } as const;
+
+/**
+ * Marks a reminder done or open again. Fields: id (uuid), done ("1" | "0").
+ * Returns { ok: true } on success (also when it already was in that state),
+ * { error: "Reminder not found." } for invalid input or an id that is not the
+ * user's, and an error when re-opening would exceed the open-reminder limit.
+ */
+export async function setReminderDoneAction(formData: FormData): Promise<ActionState> {
+  const userId = await requireUserId();
+  const id = String(formData.get("id") ?? "");
+  if (!z.uuid().safeParse(id).success) return REMINDER_NOT_FOUND;
+  const done = String(formData.get("done") ?? "");
+  if (done !== "1" && done !== "0") return REMINDER_NOT_FOUND;
+
+  const ownApps = db.select({ id: applications.id }).from(applications).where(eq(applications.userId, userId));
+  const result = await db.transaction(async (tx): Promise<ActionState> => {
+    const target = await tx.query.reminders.findFirst({
+      where: and(eq(reminders.id, id), eq(reminders.userId, userId), inArray(reminders.applicationId, ownApps)),
+      columns: { id: true, applicationId: true, doneAt: true },
+    });
+    if (!target?.applicationId) return REMINDER_NOT_FOUND;
+
+    if (done === "0" && target.doneAt) {
+      // Re-opening counts against the open limit like a new reminder.
+      await lockReminders(tx, target.applicationId);
+      const { open } = await reminderCounts(tx, userId, target.applicationId);
+      if (open >= MAX_OPEN_REMINDERS_PER_APPLICATION) {
+        return {
+          error: `An application can have up to ${MAX_OPEN_REMINDERS_PER_APPLICATION} open reminders. Mark some done first.`,
+        };
+      }
+    }
+
+    await tx
+      .update(reminders)
+      .set({ doneAt: done === "1" ? (target.doneAt ?? new Date()) : null })
+      .where(and(eq(reminders.id, target.id), eq(reminders.userId, userId), inArray(reminders.applicationId, ownApps)));
+    return { ok: true };
+  });
+  if (result?.ok) refresh();
+  return result;
+}
+
+/** Deletes one of the user's reminders. Field: id (uuid). { ok: true } when deleted, "Reminder not found." otherwise. */
+export async function deleteReminderAction(formData: FormData): Promise<ActionState> {
+  const userId = await requireUserId();
+  const id = String(formData.get("id") ?? "");
+  if (!z.uuid().safeParse(id).success) return REMINDER_NOT_FOUND;
+
+  const deleted = await db
+    .delete(reminders)
+    .where(
+      and(
+        eq(reminders.id, id),
+        eq(reminders.userId, userId),
+        inArray(
+          reminders.applicationId,
+          db.select({ id: applications.id }).from(applications).where(eq(applications.userId, userId)),
+        ),
+      ),
+    )
+    .returning({ id: reminders.id });
+  if (deleted.length === 0) return REMINDER_NOT_FOUND;
+
+  refresh();
+  return { ok: true };
 }

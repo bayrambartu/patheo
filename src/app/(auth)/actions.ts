@@ -7,17 +7,11 @@ import { z } from "zod";
 import { BCRYPT_ROUNDS, signIn } from "@/auth";
 import { db } from "@/db";
 import { profiles, users } from "@/db/schema";
+import { passwordSchema } from "@/lib/account";
 
 export type FormState = { error?: string } | undefined;
 
 const AFTER_LOGIN = "/tracker";
-
-// bcrypt only uses the first 72 bytes, so reject anything longer instead of
-// silently ignoring the tail.
-const passwordSchema = z
-  .string()
-  .min(8, "Password must be at least 8 characters.")
-  .refine((v) => Buffer.byteLength(v) <= 72, "Password is too long (max 72 bytes).");
 
 const registerSchema = z.object({
   name: z.string().trim().min(1, "Please enter your name.").max(80),

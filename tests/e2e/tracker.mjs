@@ -78,7 +78,7 @@ async function openApp(page, company) {
 }
 async function setStatus(page, status, note) {
   await page.getByLabel("New status").selectOption(status);
-  if (note) await page.getByLabel("Note (optional)").fill(note);
+  if (note) await page.getByLabel("Note (optional)", { exact: true }).fill(note);
   await page.getByRole("button", { name: "Update status" }).click();
   await page.locator("header").getByText(LABEL[status], { exact: true }).waitFor();
   // the form remounts on success; wait until the new status is the pre-selected one

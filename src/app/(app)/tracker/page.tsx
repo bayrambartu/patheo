@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getTrackerData } from "@/lib/applications";
+import { listDueReminders } from "@/lib/reminders-server";
 import { getSession } from "@/lib/session";
 import {
   FILTER_KEYS,
@@ -11,6 +12,7 @@ import {
 } from "@/lib/tracker";
 import { ApplicationDialog } from "./_components/application-dialog";
 import { ApplicationsTable } from "./_components/applications-table";
+import { DueReminders } from "./_components/due-reminders";
 import { Filters } from "./_components/filters";
 import { MetricsPanel } from "./_components/metrics";
 
@@ -25,7 +27,10 @@ export default async function TrackerPage({ searchParams }: PageProps<"/tracker"
   const filter = parseFilter(first(params.status));
   const q = (first(params.q) ?? "").trim().slice(0, 100);
 
-  const { apps, events } = await getTrackerData(session.user.id);
+  const [{ apps, events }, dueReminders] = await Promise.all([
+    getTrackerData(session.user.id),
+    listDueReminders(session.user.id),
+  ]);
 
   // Metrics and tab counts always describe everything; only the list is filtered.
   const metrics = computeMetrics(apps, events);
@@ -52,6 +57,8 @@ export default async function TrackerPage({ searchParams }: PageProps<"/tracker"
         </div>
         <ApplicationDialog />
       </header>
+
+      <DueReminders reminders={dueReminders} />
 
       {apps.length === 0 ? (
         <section className="rounded-xl border border-dashed p-10 text-center">

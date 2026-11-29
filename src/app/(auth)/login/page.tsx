@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { githubEnabled } from "@/auth";
 import { GithubButton } from "../_components/github-button";
+import { SignedOutNotice } from "../_components/signed-out-notice";
 import { LoginForm } from "../_components/login-form";
 
 export const metadata = { title: "Sign in · Patheo" };
@@ -9,6 +11,9 @@ export default function LoginPage() {
   return (
     <div className="space-y-5">
       <h2 className="text-lg font-semibold">Sign in</h2>
+      <Suspense fallback={null}>
+        <SignedOutNotice />
+      </Suspense>
       <LoginForm />
       {githubEnabled && (
         <>

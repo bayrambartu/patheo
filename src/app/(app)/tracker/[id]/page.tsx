@@ -6,6 +6,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { analysisAvailable, hashInputs } from "@/lib/analyzer";
 import { getAnalysis, getApplicationDetail } from "@/lib/applications";
 import { listProfileItems } from "@/lib/profile";
+import { listApplicationReminders } from "@/lib/reminders-server";
 import { getSession } from "@/lib/session";
 import { formatDayFull, timestampToDay } from "@/lib/tracker";
 import { AnalysisCard } from "../_components/analysis-card";
@@ -13,6 +14,7 @@ import { ApplicationDialog } from "../_components/application-dialog";
 import { DeleteApplication } from "../_components/delete-application";
 import { FavoriteButton } from "../_components/favorite-button";
 import { NoteForm } from "../_components/note-form";
+import { RemindersCard } from "../_components/reminders-card";
 import { StatusBadge } from "../_components/status-badge";
 import { StatusForm } from "../_components/status-form";
 import { Timeline } from "../_components/timeline";
@@ -32,7 +34,11 @@ export default async function ApplicationPage({ params }: PageProps<"/tracker/[i
   const { application: a, events } = detail;
 
   // The analysis is out of date when the posting or any profile entry changed after it.
-  const [analysis, items] = await Promise.all([getAnalysis(a.id), listProfileItems(session.user.id)]);
+  const [analysis, items, reminders] = await Promise.all([
+    getAnalysis(a.id),
+    listProfileItems(session.user.id),
+    listApplicationReminders(session.user.id, a.id),
+  ]);
   const stale = analysis ? analysis.inputsHash !== hashInputs(a.postingText ?? "", items) : false;
   const itemTitles = Object.fromEntries(items.map((i) => [i.id, i.title]));
 
@@ -110,6 +116,8 @@ export default async function ApplicationPage({ params }: PageProps<"/tracker/[i
             </h2>
             <StatusForm key={a.status} id={a.id} current={a.status} />
           </section>
+
+          <RemindersCard applicationId={a.id} reminders={reminders} />
 
           <section
             aria-labelledby="note-title"

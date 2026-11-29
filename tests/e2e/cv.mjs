@@ -675,7 +675,65 @@ if (MODE === "off") {
     await replay(anon, rewordReq);
     eq(cvSnapshot(R1), before, "row after anonymous");
   });
+  await step("[8] shared limit race: with 2 of 3 requests used, an analysis and a reword fired together: exactly one succeeds and ai_usage ends at exactly 3", async () => {
+    // Catches: a check-then-insert race letting the monthly AI limit be exceeded when two different paid actions overlap.
+    await page.goto(`${BASE}/tracker`);
+    await logApp(page, { company: "Race", posting: POSTING });
+    const raceId = appId("Race", emailA);
+    await page.goto(`${BASE}/tracker/${raceId}`);
+    captured.last = null;
+    await page.locator('section[aria-labelledby="fit-title"]').getByRole("button", { name: "Analyze fit" }).click(); // at the limit: only to capture the request
+    const analyzeReq = await until(() => captured.last, "the analyze request");
+    for (let round = 1; round <= 3; round++) {
+      sql(`delete from ai_usage where user_id='${userId(emailA)}'`);
+      sql(`delete from job_analysis where application_id='${raceId}'`);
+      sql(`insert into ai_usage (user_id,kind,application_id) select '${userId(emailA)}', k, '${raceId}' from unnest(array['analysis','cv_rewrite']) k`);
+      const [a, r] = await Promise.all([replay(ctxA, analyzeReq), replay(ctxA, rewordReq)]);
+      const limited = [await a.text(), await r.text()].filter((t) => t.includes("used this month")).length;
+      eq(limited, 1, `round ${round}: responses that hit the limit`);
+      eq(sql(`select count(*) from ai_usage where user_id='${userId(emailA)}'`), "3", `round ${round}: ai_usage rows`);
+    }
+  });
 }
+
+// ---- unprintable characters ---------------------------------------------------------------------------------
+console.log("== Characters the PDF cannot print");
+const emailG = `cv.g.${ts}@example.com`;
+const ctxG = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+const pageG = await ctxG.newPage(); watch(pageG, "A");
+await step("[7] an entry with a star and an emoji shows the notice with chips naming U+2605 and U+1F600", async () => {
+  // Catches: characters silently printed as "?" in the PDF without telling the user.
+  await register(pageG, "Gus Glyph", emailG);
+  const uid = userId(emailG);
+  const item = addItem(uid, { type: "experience", title: "Glyph Tester", org: "Acme", desc: "Rated \u2605 and \u{1F600} highly." });
+  await logApp(pageG, { company: "GlyphCo" });
+  await createCv(pageG, appId("GlyphCo", emailG));
+  const note = pageG.locator('section[aria-labelledby="unsupported-title"]');
+  await note.waitFor();
+  const chips = (await note.locator("kbd").allTextContents()).map(norm);
+  eq(chips.some((c) => c.includes("U+2605")), true, "star chip: " + chips.join(" / "));
+  eq(chips.some((c) => c.includes("U+1F600")), true, "emoji chip: " + chips.join(" / "));
+  has(norm(await note.innerText()), "can't be printed", "title");
+  await pageG.screenshot({ path: join(SHOTS, "c07-unsupported.png"), fullPage: true });
+  sql(`update profile_item set description='Checked \u2714\uFE0F and done.' where id='${item}'`);
+});
+await step("[7] a heavy check mark with its emoji selector alone shows no notice and the PDF has no '?'", async () => {
+  // Catches: the variation selector U+FE0F (invisible) being reported or printed as "?".
+  await pageG.goto(`${BASE}/tracker`);
+  await logApp(pageG, { company: "CheckCo" });
+  const aid = appId("CheckCo", emailG);
+  await createCv(pageG, aid);
+  eq(await pageG.locator('section[aria-labelledby="unsupported-title"]').count(), 0, "notice");
+  await clickReady(pageG.getByRole("button", { name: "Approve", exact: true }));
+  await clickReady(pageG.getByRole("button", { name: "Yes, approve" }));
+  await pageG.getByText(/Approved on/).waitFor();
+  eq(await pageG.locator('section[aria-labelledby="unsupported-title"]').count(), 0, "notice after approval");
+  const res = await ctxG.request.get(`${BASE}/api/cv/${cvRow(aid)}/pdf`);
+  eq(res.status(), 200, "pdf status");
+  const { text } = await pdfText(await res.body());
+  has(text, "Checked", "text present");
+  lacks(text, "?", "a '?' stands for an unprintable character");
+});
 
 // ---- look and feel -----------------------------------------------------------------------------------------
 console.log("== Look and feel");
@@ -710,7 +768,7 @@ await step("no page errors or console errors on A's CV pages", async () => {
 
 console.log("== Cleanup");
 await anon.close();
-sql(`delete from "user" where email in ('${emailA}','${emailB}')`);
+sql(`delete from "user" where email in ('${emailA}','${emailB}','${emailG}')`);
 eq(sql(`select (select count(*) from "user")||'|'||(select count(*) from application)||'|'||(select count(*) from job_analysis)||'|'||(select count(*) from ai_usage)||'|'||(select count(*) from profile_item)||'|'||(select count(*) from cv_version)`), "0|0|0|0|0|0", "leftovers");
 console.log("  PASS  test data removed");
 await browser.close();

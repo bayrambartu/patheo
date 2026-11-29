@@ -1,5 +1,4 @@
 import "server-only";
-import { createHash } from "node:crypto";
 import { and, count, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { aiUsage, applications, jobAnalyses } from "@/db/schema";
@@ -13,6 +12,7 @@ import {
   type MatchableItem,
 } from "./analysis";
 import { fixtureAnalyzer } from "./fixture-analyzer";
+import { makeInputsHasher } from "./inputs-hash";
 import { listProfileItems } from "./profile";
 
 /**
@@ -90,10 +90,7 @@ export async function releaseAiUsage(id: string): Promise<void> {
  * profile. Same fingerprint, same answer, so we reuse it instead of paying again.
  */
 export function hashInputs(postingText: string, items: MatchableItem[]): string {
-  const stable = [...items]
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .map((i) => [i.id, i.type, i.title, i.organization, i.startDate, i.endDate, i.isCurrent, i.description, [...i.skills].sort(), i.level]);
-  return createHash("sha256").update(JSON.stringify({ postingText: postingText.trim(), stable })).digest("hex");
+  return makeInputsHasher(items)(postingText);
 }
 
 export type AnalyzeResult =

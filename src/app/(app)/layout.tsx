@@ -55,6 +55,7 @@ function Nav({ Link, horizontal = false }: { Link: typeof NavLink; horizontal?: 
       <nav aria-label="Main" className="mt-3 flex gap-1 overflow-x-auto">
         <Link href="/tracker">Job Tracker</Link>
         <Link href="/profile">Profile</Link>
+        <Link href="/skills">Skills Gap</Link>
         <Link href="/settings">Settings</Link>
       </nav>
     );
@@ -69,6 +70,7 @@ function Nav({ Link, horizontal = false }: { Link: typeof NavLink; horizontal?: 
         General
       </p>
       <Link href="/profile">Profile</Link>
+      <Link href="/skills">Skills Gap</Link>
       <Link href="/settings">Settings</Link>
     </nav>
   );

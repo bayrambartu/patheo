@@ -305,3 +305,18 @@ export const reminders = pgTable(
   },
   (t) => [index("reminder_user_due_idx").on(t.userId, t.dueAt)],
 );
+
+/**
+ * Fixed-window attempt counters for sign-in and sign-up (plan-v1 A2). One row
+ * per (key, window start); `key` is e.g. "signin:email:<sha256>" or
+ * "signin:ip:<sha256>" (hashed, so no raw emails or IPs are stored).
+ */
+export const rateLimits = pgTable(
+  "rate_limit",
+  {
+    key: text("key").notNull(),
+    windowStart: timestamp("window_start", { mode: "date" }).notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.key, t.windowStart] }), index("rate_limit_window_idx").on(t.windowStart)],
+);

@@ -321,8 +321,86 @@ await step("no browser errors on the settings pages", async () => {
   eq([...new Set(problems.filter((x) => /^\[(A|A2|A3|G|V|V2)\]/.test(x)))].join(" || "), "", "problems");
 });
 
+console.log("== Sign-in limits");
+const LIMITED = /Too many sign-in attempts\. Try again in \d+ minutes?\./;
+const shape = (m) => m.replace(/\d+/g, "N");
+const attempt = async (page, mail, pw) => {
+  await login(page, mail, pw);
+  const msg = page.getByText(/Invalid email or password\.|Too many sign-in attempts\./).first();
+  await Promise.race([msg.waitFor(), page.waitForURL("**/tracker")]);
+  return (await msg.count()) ? norm(await msg.innerText()) : "SIGNED IN";
+};
+const L = email("lim"), M = email("other"), UNKNOWN = email("nobody");
+const ctxL = await browser.newContext(); const pageL = await ctxL.newPage(); watch(pageL, "L");
+const ctxM = await browser.newContext(); const pageM0 = await ctxM.newPage();
+await register(pageM0, "Mia Other", M);
+await ctxM.clearCookies();
+const rl = await browser.newContext(); const pageR = await rl.newPage();
+await register(pageR, "Lena Limited", L);
+await rl.clearCookies();
+let limitedMsg;
+await step("wrong passwords: 'Invalid email or password.' up to the limit, then the 'Too many sign-in attempts' message (no later than the 11th wrong attempt)", async () => {
+  // Catches: no brute-force limit on sign-in, or one that kicks in far too early.
+  let first = 0;
+  for (let i = 1; i <= 12; i++) {
+    const m = await attempt(pageL, L, "wrong password " + i);
+    if (LIMITED.test(m)) { first = i; limitedMsg = m; break; }
+    eq(m, "Invalid email or password.", `attempt ${i}`);
+  }
+  eq(first >= 10 && first <= 11, true, "first limited attempt was #" + first + " (registration may count as one attempt)");
+});
+await step("while limited, the CORRECT password is refused with the same message and nothing signs in", async () => {
+  // Catches: a limit that only counts failures, letting a guessed password through.
+  const m = await attempt(pageL, L, PW);
+  eq(shape(m), shape(limitedMsg), "message");
+  eq(new URL(pageL.url()).pathname, "/login", "still on the login page");
+});
+await step("an unknown email gets exactly the same message after the same number of attempts (no account enumeration)", async () => {
+  // Catches: a limit message or timing that reveals which emails are registered.
+  let m = "";
+  for (let i = 1; i <= 12; i++) { m = await attempt(pageL, UNKNOWN, "wrong password " + i); if (LIMITED.test(m)) break; eq(m, "Invalid email or password.", `unknown attempt ${i}`); }
+  eq(shape(m), shape(limitedMsg), "message for an unknown email");
+});
+await step("another email is unaffected: it can still sign in", async () => {
+  // Catches: a global lockout instead of a per-email one.
+  const p = await ctxM.newPage();
+  await signedIn(p, M, PW);
+});
+await step("a direct POST to /api/auth/callback/credentials while limited does not sign in either", async () => {
+  // Catches: the limit living only in the login form action, not in the Auth.js endpoint.
+  const c = await browser.newContext();
+  const csrf = (await (await c.request.get(`${BASE}/api/auth/csrf`)).json()).csrfToken;
+  const res = await c.request.post(`${BASE}/api/auth/callback/credentials`, { form: { csrfToken: csrf, email: L, password: PW, json: "true" }, maxRedirects: 0 });
+  eq(res.status() < 500, true, "status " + res.status());
+  const session = await (await c.request.get(`${BASE}/api/auth/session`)).json();
+  eq(JSON.stringify(session?.user ?? null), "null", "session after the direct POST");
+  await c.close();
+});
+
+await step("6 wrong current passwords: 'Too many password attempts' from the 6th, which is refused even with the correct password; the password is unchanged", async () => {
+  // Catches: password guessing through the change-password form (a stolen session could otherwise brute-force the current password).
+  const mail = email("pwl"); const ctx = await browser.newContext(); const p = await ctx.newPage(); watch(p, "P");
+  await register(p, "Pia Limited", mail);
+  const hash = sql(`select password_hash from "user" where email='${mail}'`);
+  let limited = "", first = 0;
+  for (let i = 1; i <= 8; i++) {
+    await fill(p, "wrong current " + i, NEWPW, NEWPW);
+    const msg = p.getByText(/Current password is incorrect\.|Too many password attempts\./).first();
+    await msg.waitFor();
+    const t = norm(await msg.innerText());
+    if (/Too many password attempts\. Try again in \d+ minutes?\./.test(t)) { first = i; limited = t; break; }
+  }
+  eq(first >= 5 && first <= 6, true, "first limited attempt #" + first);
+  await fill(p, PW, NEWPW, NEWPW);
+  await p.getByText(/Too many password attempts/).first().waitFor();
+  eq(new URL(p.url()).pathname, "/settings", "no sign-out");
+  eq(sql(`select password_hash from "user" where email='${mail}'`), hash, "hash unchanged");
+  await ctx.close();
+  sql(`delete from "user" where email='${mail}'`);
+});
+
 console.log("== Cleanup");
-sql(`delete from "user" where email in ('${A}','${B}','${V}','${G}')`);
+sql(`delete from "user" where email in ('${A}','${B}','${V}','${G}','${L}','${M}')`);
 eq(sql(`select (select count(*) from "user")||'|'||(select count(*) from application)||'|'||(select count(*) from job_analysis)||'|'||(select count(*) from ai_usage)||'|'||(select count(*) from profile_item)||'|'||(select count(*) from cv_version)||'|'||(select count(*) from reminder)||'|'||(select count(*) from account)||'|'||(select count(*) from github_snapshot)`), "0|0|0|0|0|0|0|0|0", "leftovers");
 console.log("  PASS  test data removed");
 await browser.close();

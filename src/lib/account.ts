@@ -14,7 +14,12 @@ export const MIN_PASSWORD_LENGTH = 8;
 export const MAX_PASSWORD_BYTES = 72; // bcrypt's limit
 
 /** Form state returned by the settings actions (useActionState). */
-export type AccountActionState = { ok?: boolean; error?: string } | undefined;
+export type AccountActionState = {
+  ok?: boolean;
+  error?: string;
+  /** Extra detail on success (e.g. the GitHub refresh: "Repositories fetched. 2 files could not be read."). */
+  message?: string;
+} | undefined;
 
 /**
  * Settings form fields (exact names):

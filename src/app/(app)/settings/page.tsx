@@ -1,12 +1,16 @@
-import { and, eq } from "drizzle-orm";
-import { githubEnabled, signIn } from "@/auth";
-import { db } from "@/db";
-import { accounts } from "@/db/schema";
+import Link from "next/link";
+import { Suspense } from "react";
+import { signIn } from "@/auth";
+import { getGithubPageData } from "@/lib/github-server";
 import { redirect } from "next/navigation";
 import { getAccountSummary } from "@/lib/account-server";
 import { getSession } from "@/lib/session";
+import { formatDayFull, timestampToDay } from "@/lib/tracker";
 import { buttonVariants } from "@/components/ui/button";
 import { ChangePasswordForm } from "./_components/change-password-form";
+import { GithubLinkNotice } from "./_components/github-link-notice";
+import { GithubLive } from "./_components/github-live";
+import { DisconnectGithub, RefreshGithub } from "./_components/github-actions";
 import { DeleteAccount } from "./_components/delete-account";
 
 export const metadata = { title: "Settings · Patheo" };
@@ -18,10 +22,7 @@ export default async function SettingsPage() {
   const summary = await getAccountSummary(userId);
   if (!summary) redirect("/login");
 
-  const github = await db.query.accounts.findFirst({
-    where: and(eq(accounts.userId, userId), eq(accounts.provider, "github")),
-    columns: { providerAccountId: true },
-  });
+  const github = await getGithubPageData(userId);
 
   return (
     <div className="max-w-xl">
@@ -72,17 +73,67 @@ export default async function SettingsPage() {
       </section>
 
       <section className="mt-8 rounded-xl border border-zinc-200 p-5 dark:border-zinc-800">
-        <h2 className="font-medium">GitHub</h2>
+        <h2 id="github-title" tabIndex={-1} className="font-medium outline-none">
+          GitHub
+        </h2>
+        <GithubLive />
+        <Suspense fallback={null}>
+          <GithubLinkNotice />
+        </Suspense>
         <p className="mt-1 text-sm text-zinc-500">
           Connect GitHub so Patheo can learn your languages and tools from your
           public repositories.
         </p>
-        <div className="mt-4">
-          {github ? (
-            <span className="rounded-md bg-emerald-500/15 px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-              Connected
-            </span>
-          ) : githubEnabled ? (
+        <p className="mt-1 text-sm text-zinc-500">
+          Patheo reads only your public, non-fork repositories and never changes anything on GitHub.
+        </p>
+        <div className="mt-4 space-y-4">
+          {github.linked ? (
+            <>
+              <p className="text-sm">
+                <span className="rounded-md bg-emerald-500/15 px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                  Connected
+                </span>{" "}
+                as <strong>{github.login ?? "your GitHub account"}</strong>
+              </p>
+              <p className="text-sm text-zinc-500">
+                Last fetched:{" "}
+                {github.fetchedAt ? formatDayFull(timestampToDay(github.fetchedAt)) : "never"}
+              </p>
+              <RefreshGithub />
+              <p className="text-sm">
+                <Link href="/profile/github" className="underline underline-offset-2">
+                  Review and import
+                </Link>
+              </p>
+              {github.disconnectBlocked ? (
+                <p className="text-sm text-zinc-500">
+                  GitHub is your only way to sign in, so it can&apos;t be disconnected yet.{" "}
+                  <Link href="#account-title" className="underline underline-offset-2">
+                    Set a password
+                  </Link>{" "}
+                  first.
+                </p>
+              ) : (
+                <>
+                  <DisconnectGithub />
+                  <p className="text-sm text-zinc-500">
+                    This removes Patheo&apos;s access here; to revoke the authorisation on GitHub too,
+                    use{" "}
+                    <a
+                      href="https://github.com/settings/applications"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline underline-offset-2"
+                    >
+                      github.com/settings/applications
+                    </a>
+                    .
+                  </p>
+                </>
+              )}
+            </>
+          ) : github.available ? (
             <form
               action={async () => {
                 "use server";

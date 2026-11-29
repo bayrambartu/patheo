@@ -29,7 +29,7 @@ v1 ships with every key-free feature working: the Job Tracker, profile, fit anal
 | A1 | backend | C1 | `src/auth.ts`, `src/lib/account.ts`, `src/app/(app)/settings/actions.ts`, `src/app/api/export/route.ts`, `drizzle/**`, `tests/unit/account.test.ts` | session version check, password change/set, delete account, export |
 | B1 | backend | C1 | `src/lib/reminders.ts`, `src/lib/skills-gap.ts`, `src/app/(app)/tracker/reminder-actions.ts`, `tests/unit/reminders.test.ts`, `tests/unit/skills-gap.test.ts` | reminder rules and actions, skills-gap aggregation and loader |
 | F1 | frontend | C1 | settings page and `_components`, application page reminder card, tracker reminders panel, `/skills` page, nav link | UI for A1 and B1 |
-| G1 | backend | A1 merged | `src/lib/github.ts`, `src/lib/github-client.ts`, `src/lib/fixture-github.ts`, `src/app/(app)/settings/github-actions.ts`, `tests/unit/github.test.ts` | client interface, real fetch client, fixture, import to snapshot, proposals, confirm, **disconnect GitHub** (a password change does not unlink a linked GitHub account, so the user needs a way to) |
+| G1 | backend | A1 merged | `src/lib/github.ts`, `src/lib/github-client.ts`, `src/lib/fixture-github.ts`, `src/app/(app)/settings/actions.ts` (GitHub actions only), `tests/unit/github.test.ts` | client interface, real fetch client, fixture, import to snapshot, proposals, confirm, **disconnect GitHub** (a password change does not unlink a linked GitHub account, so the user needs a way to) |
 | G2 | frontend | G1 contract | settings GitHub section, profile import review UI | UI for G1 |
 | A2 | backend | A1 merged | `src/lib/rate-limit.ts`, `src/auth.ts`, `src/app/(auth)/actions.ts`, `drizzle/**` | sign-in and sign-up attempt limits (found missing in review V4): per email and per client IP, a fixed window counted in Postgres, generic error message, no account enumeration |
 | Q1 | qa | A1, B1, F1 | `tests/e2e/account.mjs`, `tests/e2e/reminders.mjs`, `tests/e2e/skills.mjs` | browser suites |
@@ -57,3 +57,4 @@ v1 ships with every key-free feature working: the Job Tracker, profile, fit anal
 - `SIGNED_OUT_REASONS["session-ended"]` stays unused in v1: an expired cookie and a never-signed-in visit can't be told apart reliably.
 - A GitHub-only account may set a password, and may delete itself by typing its name or DELETE, with only a live session. This is intended.
 - The session-version check moves to JWT decode time, because Auth.js decodes the cookie without the `jwt` callback when it links an account (review V4, blocker).
+- Imported GitHub language skills have no level (`null`): GitHub says nothing about proficiency, and inventing one would break the no-fabrication rule. The user can set a level later on the profile.

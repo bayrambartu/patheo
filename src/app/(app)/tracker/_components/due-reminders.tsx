@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MAX_DUE_REMINDERS } from "@/lib/reminders-server";
 import { reminderStatus, type ReminderView } from "@/lib/reminders";
 import { formatDayFull, todayUtc } from "@/lib/tracker";
 import { setReminderDoneAction } from "../actions";
@@ -49,7 +50,12 @@ export function DueReminders({ reminders }: { reminders: ReminderView[] }) {
           );
         })}
       </ul>
-      {more > 0 && <p className="mt-3 text-sm text-muted-foreground">and {more} more due</p>}
+      {more > 0 && (
+        <p className="mt-3 text-sm text-muted-foreground">
+          and {more}
+          {reminders.length >= MAX_DUE_REMINDERS ? "+" : ""} more due
+        </p>
+      )}
     </section>
   );
 }

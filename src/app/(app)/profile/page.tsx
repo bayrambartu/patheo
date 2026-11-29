@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 import { getProfile, listProfileItems } from "@/lib/profile";
+import Link from "next/link";
+import { getGithubLinkState } from "@/lib/github-server";
 import { getSession } from "@/lib/session";
 import { ITEM_TYPES, type ItemView } from "@/lib/profile-items";
 import { BasicsForm } from "./_components/basics-form";
@@ -12,9 +14,10 @@ export default async function ProfilePage() {
   if (!session?.user?.id) redirect("/login");
   const userId = session.user.id;
 
-  const [profile, items] = await Promise.all([
+  const [profile, items, github] = await Promise.all([
     getProfile(userId),
     listProfileItems(userId),
+    getGithubLinkState(userId),
   ]);
 
   const byType = new Map<string, ItemView[]>();
@@ -31,6 +34,13 @@ export default async function ProfilePage() {
           the entries below: Patheo can pick, order and reword them for a job, but
           it never adds anything that isn&apos;t here.
         </p>
+        {(github.available || github.linked) && (
+          <p className="mt-2 text-sm">
+            <Link href="/profile/github" className="underline underline-offset-2">
+              Import from GitHub
+            </Link>
+          </p>
+        )}
       </header>
 
       <section

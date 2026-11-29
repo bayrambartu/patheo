@@ -1,6 +1,6 @@
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import bcrypt from "bcryptjs";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import NextAuth, { type DefaultSession } from "next-auth";
 import { decode as defaultDecode } from "next-auth/jwt";
 import Credentials from "next-auth/providers/credentials";
@@ -8,6 +8,7 @@ import GitHub from "next-auth/providers/github";
 import { z } from "zod";
 import { db } from "@/db";
 import { accounts, profiles, users } from "@/db/schema";
+import { clientIp, recordSignInAttempt } from "@/lib/rate-limit-server";
 import { isDeliberateRevocation, versionForNewToken, withSessionVersionCheck } from "@/lib/session-version";
 
 declare module "next-auth" {
@@ -59,6 +60,11 @@ async function lookupSessionVersion(userId: string): Promise<number | null> {
   return row ? row.sessionVersion : null;
 }
 
+// Annotated on purpose: `auth` is defined by the NextAuth() call below, whose callbacks use this.
+async function currentUserId(): Promise<string | undefined> {
+  return (await auth())?.user?.id;
+}
+
 const logSessionError = (error: unknown) =>
   console.error("[auth] session version check failed; ending session", error);
 
@@ -95,11 +101,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
       },
-      async authorize(raw) {
+      async authorize(raw, request) {
         const parsed = credentialsSchema.safeParse(raw);
         if (!parsed.success) return null;
 
         const { email, password } = parsed.data;
+
+        // Count the attempt BEFORE any bcrypt work, and refuse once over the
+        // limit. The answer is the same null as a wrong password, so it reveals
+        // nothing about whether the email exists.
+        const attempt = await recordSignInAttempt(email, clientIp(request.headers));
+        if (attempt.limited) return null;
+
         const user = await db.query.users.findFirst({
           where: eq(users.email, email),
         });
@@ -125,6 +138,30 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     ...(githubEnabled ? [GitHub] : []),
   ],
   callbacks: {
+    // One GitHub account per user. Linking happens when someone who is signed in
+    // (Credentials) clicks "Connect GitHub". If they already have a GitHub account
+    // linked, a second one is refused with a redirect back to settings (the page
+    // shows the notice), BEFORE anything is stored. The callback is not told who is
+    // signed in, so the current session is read; if that fails the sign-in goes on as
+    // for a signed-out visitor (which can never add a second account to a user).
+    async signIn({ account }): Promise<boolean | string> {
+      if (account?.provider !== "github") return true;
+      let userId: string | undefined;
+      try {
+        userId = await currentUserId();
+      } catch {
+        return true;
+      }
+      if (!userId) return true;
+      const linked = await db
+        .select({ providerAccountId: accounts.providerAccountId })
+        .from(accounts)
+        .where(and(eq(accounts.userId, userId), eq(accounts.provider, "github")));
+      if (linked.length > 0 && !linked.some((a) => a.providerAccountId === account.providerAccountId)) {
+        return "/settings?github=already-linked";
+      }
+      return true;
+    },
     // Revocation is enforced in jwt.decode above, which runs before this for
     // every auth() call (one indexed query per request, not two). Here we only
     // stamp the version at sign-in. Fails closed: any error returns null.

@@ -137,7 +137,7 @@ e2e_default() {
   run_server_suites "" "node tests/e2e/profile.mjs" "node tests/e2e/tracker.mjs" "node tests/e2e/analysis.mjs off" "node tests/e2e/cv.mjs off" "node tests/e2e/account.mjs" "node tests/e2e/reminders.mjs" "node tests/e2e/skills.mjs"
 }
 e2e_fixture() {
-  run_server_suites "ANALYZER_FIXTURE=1 AI_MONTHLY_LIMIT=3" "node tests/e2e/analysis.mjs fixture" "node tests/e2e/cv.mjs fixture"
+  run_server_suites "ANALYZER_FIXTURE=1 AI_MONTHLY_LIMIT=3 GITHUB_FIXTURE=1" "node tests/e2e/analysis.mjs fixture" "node tests/e2e/cv.mjs fixture" "node tests/e2e/github.mjs"
 }
 
 # --- run ------------------------------------------------------------------------------------

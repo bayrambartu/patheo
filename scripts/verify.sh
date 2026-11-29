@@ -134,10 +134,10 @@ run_server_suites() { # "ENV=.. ENV=.." suite-cmd...
 }
 
 e2e_default() {
-  run_server_suites "" "node tests/e2e/profile.mjs" "node tests/e2e/tracker.mjs" "node tests/e2e/analysis.mjs off"
+  run_server_suites "" "node tests/e2e/profile.mjs" "node tests/e2e/tracker.mjs" "node tests/e2e/analysis.mjs off" "node tests/e2e/cv.mjs off"
 }
 e2e_fixture() {
-  run_server_suites "ANALYZER_FIXTURE=1 AI_MONTHLY_LIMIT=3" "node tests/e2e/analysis.mjs fixture"
+  run_server_suites "ANALYZER_FIXTURE=1 AI_MONTHLY_LIMIT=3" "node tests/e2e/analysis.mjs fixture" "node tests/e2e/cv.mjs fixture"
 }
 
 # --- run ------------------------------------------------------------------------------------

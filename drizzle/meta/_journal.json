@@ -22,6 +22,13 @@
       "when": 1795905973021,
       "tag": "0002_outgoing_venus",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795908737890,
+      "tag": "0003_dry_ma_gnuci",
+      "breakpoints": true
     }
   ]
 }

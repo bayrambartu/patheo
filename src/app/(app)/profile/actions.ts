@@ -26,6 +26,43 @@ const basicsSchema = z.object({
   defaultCvLocale: z.enum(LOCALES),
 });
 
+const isHttpUrl = (v: string) => {
+  try {
+    const u = new URL(v);
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+const urlField = (label: string) =>
+  z
+    .string()
+    .trim()
+    .max(200, `${label} is too long (max 200).`)
+    .refine((v) => !CONTROL_CHARS.test(v), `${label} contains invalid characters.`)
+    .refine((v) => v === "" || isHttpUrl(v), `${label} must start with http:// or https://`);
+
+/** Optional contact details printed on every CV. Only fields present in the form are saved. */
+const contactSchema = z.object({
+  phone: z
+    .string()
+    .trim()
+    .max(40, "Phone is too long (max 40).")
+    .regex(/^[0-9 +().-]*$/, "Phone can only contain digits, spaces and + ( ) - ."),
+  location: z
+    .string()
+    .trim()
+    .max(100, "Location is too long (max 100).")
+    .refine((v) => !CONTROL_CHARS.test(v), "Location contains invalid characters."),
+  linkedinUrl: urlField("LinkedIn link"),
+  websiteUrl: urlField("Website link"),
+  githubUrl: urlField("GitHub link"),
+});
+const CONTACT_FIELDS = ["phone", "location", "linkedinUrl", "websiteUrl", "githubUrl"] as const;
+
 export async function saveBasicsAction(
   _prev: SaveState,
   formData: FormData,
@@ -43,7 +80,19 @@ export async function saveBasicsAction(
   }
   const d = parsed.data;
 
+  const submitted = Object.fromEntries(
+    CONTACT_FIELDS.filter((k) => formData.has(k)).map((k) => [k, String(formData.get(k) ?? "")]),
+  );
+  const contact = contactSchema.partial().safeParse(submitted);
+  if (!contact.success) {
+    return { error: contact.error.issues[0]?.message ?? "Invalid input." };
+  }
+  const contactValues = Object.fromEntries(
+    Object.entries(contact.data).map(([k, v]) => [k, v === "" ? null : v]),
+  );
+
   const values = {
+    ...contactValues,
     targetRole: d.targetRole || null,
     seniority: d.seniority || null,
     yearsOfExperience: d.yearsOfExperience === "" ? null : Number(d.yearsOfExperience),

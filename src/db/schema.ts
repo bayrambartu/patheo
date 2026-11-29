@@ -9,11 +9,13 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
 // Relative on purpose: drizzle-kit does not resolve the "@/" alias.
 import type { JobRequirement } from "../lib/analysis";
+import type { CvHeader, CvItem } from "../lib/cv";
 import { APPLICATION_STATUSES, EVENT_TYPES } from "../lib/tracker";
 
 /* -------------------------------------------------------------------------- */
@@ -109,6 +111,12 @@ export const profiles = pgTable("profile", {
     .notNull()
     .default({}),
   onboardingCompletedAt: timestamp("onboarding_completed_at", { mode: "date" }),
+  /* Optional contact details printed at the top of every CV. */
+  phone: text("phone"),
+  location: text("location"),
+  linkedinUrl: text("linkedin_url"),
+  websiteUrl: text("website_url"),
+  githubUrl: text("github_url"),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
 });
@@ -250,13 +258,7 @@ export const aiUsage = pgTable(
   (t) => [index("ai_usage_user_created_idx").on(t.userId, t.createdAt)],
 );
 
-export type CvVersionItem = {
-  profileItemId: string;
-  order: number;
-  /** Rewritten text, already verified against the source item. */
-  text: string;
-};
-
+/** One CV per application and language. Items and header are snapshots (see lib/cv.ts). */
 export const cvVersions = pgTable(
   "cv_version",
   {
@@ -265,13 +267,17 @@ export const cvVersions = pgTable(
       .notNull()
       .references(() => applications.id, { onDelete: "cascade" }),
     locale: localeEnum("locale").notNull().default("en"),
-    items: jsonb("items").$type<CvVersionItem[]>().notNull().default([]),
+    items: jsonb("items").$type<CvItem[]>().notNull().default([]),
+    header: jsonb("header").$type<CvHeader>().notNull(),
     status: cvStatusEnum("status").notNull().default("draft"),
+    /** hashCvInputs() when the draft was made; a different current value means "out of date". */
+    inputsHash: text("inputs_hash").notNull(),
+    approvedAt: timestamp("approved_at", { mode: "date" }),
     pdfUrl: text("pdf_url"),
     createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
   },
-  (t) => [index("cv_version_app_idx").on(t.applicationId)],
+  (t) => [uniqueIndex("cv_version_app_locale_idx").on(t.applicationId, t.locale)],
 );
 
 export const reminders = pgTable(

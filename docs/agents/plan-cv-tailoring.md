@@ -50,3 +50,12 @@ From an application's page the user creates a CV tailored to that job, in Englis
 - Migration numbering: only T1 touches `src/db/schema.ts` and `drizzle/`.
 - PDF fonts: standard PDF fonts lack Turkish glyphs; an embedded font is mandatory, so test the characters, not just "a PDF came out".
 - The grounding check is a safety net, not a proof; keep the user-approval step in the flow.
+
+## Outcome and follow-ups (orchestrator, 2026-11-29)
+Decisions confirmed by the user: all four proposals above, as written. Editable on the CV page is each entry's body text; title, organisation and dates are a snapshot of the profile and are edited there.
+
+Follow-ups found in review, deliberately not in this step:
+1. **Turkish grounding.** `extractClaims` (`src/lib/analysis.ts`) is ASCII-only: Turkish proper nouns ("Türk", "Şişecam") and lowercase technologies ("kubernetes") are not caught. Harmless while only the fixture rewords (it adds no words); **must be fixed before a real (especially Turkish) rewriter ships.**
+2. **Glyphs the font lacks** (★, emoji, non-Latin scripts) print as "?" in the PDF with no warning before approval. Latin and Turkish are fully covered.
+3. **Shared limit race.** The reword path serialises per user with an advisory lock; `analyzeApplication` does not take it, so an analysis and a reword at limit-1 can both pass.
+4. **Delete focus flag** (`deleteFocus` in the CV page components) could in theory outlive its page if the user navigates away mid-delete; low risk.

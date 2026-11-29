@@ -18,6 +18,11 @@ export type BasicsValues = {
   seniority: string | null;
   yearsOfExperience: number | null;
   defaultCvLocale: Locale;
+  phone: string | null;
+  location: string | null;
+  linkedinUrl: string | null;
+  websiteUrl: string | null;
+  githubUrl: string | null;
 };
 
 export function BasicsForm({ values }: { values: BasicsValues }) {
@@ -83,6 +88,36 @@ export function BasicsForm({ values }: { values: BasicsValues }) {
           </NativeSelect>
         </FormField>
       </div>
+
+      <fieldset className="space-y-4 border-t pt-4">
+        <legend className="text-sm font-medium">Contact details</legend>
+        <p className="text-xs text-muted-foreground">
+          These are printed at the top of your CVs. All optional.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormField label="Phone" htmlFor="phone">
+            <Input id="phone" name="phone" type="tel" maxLength={40} defaultValue={values.phone ?? ""} />
+          </FormField>
+          <FormField label="Location" htmlFor="location">
+            <Input
+              id="location"
+              name="location"
+              maxLength={100}
+              placeholder="Istanbul, Türkiye"
+              defaultValue={values.location ?? ""}
+            />
+          </FormField>
+          <FormField label="LinkedIn" htmlFor="linkedinUrl">
+            <Input id="linkedinUrl" name="linkedinUrl" type="url" maxLength={200} placeholder="https://linkedin.com/in/…" defaultValue={values.linkedinUrl ?? ""} />
+          </FormField>
+          <FormField label="Website" htmlFor="websiteUrl">
+            <Input id="websiteUrl" name="websiteUrl" type="url" maxLength={200} placeholder="https://…" defaultValue={values.websiteUrl ?? ""} />
+          </FormField>
+          <FormField label="GitHub" htmlFor="githubUrl">
+            <Input id="githubUrl" name="githubUrl" type="url" maxLength={200} placeholder="https://github.com/…" defaultValue={values.githubUrl ?? ""} />
+          </FormField>
+        </div>
+      </fieldset>
 
       <ErrorMessage message={state?.error} />
       <div className="flex items-center gap-3">

@@ -1,4 +1,4 @@
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ArrowLeft, ExternalLink, FileText } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
@@ -67,6 +67,13 @@ export default async function ApplicationPage({ params }: PageProps<"/tracker/[i
               Posting
             </a>
           )}
+          <Link
+            href={`/tracker/${a.id}/cv`}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <FileText />
+            Tailored CV
+          </Link>
           <ApplicationDialog
             application={{
               id: a.id,

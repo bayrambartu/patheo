@@ -46,6 +46,11 @@ export default async function ProfilePage() {
             seniority: profile?.seniority ?? null,
             yearsOfExperience: profile?.yearsOfExperience ?? null,
             defaultCvLocale: profile?.defaultCvLocale ?? "en",
+            phone: profile?.phone ?? null,
+            location: profile?.location ?? null,
+            linkedinUrl: profile?.linkedinUrl ?? null,
+            websiteUrl: profile?.websiteUrl ?? null,
+            githubUrl: profile?.githubUrl ?? null,
           }}
         />
       </section>

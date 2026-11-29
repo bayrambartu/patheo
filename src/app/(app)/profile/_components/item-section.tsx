@@ -1,6 +1,6 @@
 import { ExternalLink, Pencil } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   ITEM_META,
   formatDateRange,
@@ -98,20 +98,15 @@ function ItemCard({ item }: { item: ItemView }) {
         <div className="flex shrink-0 items-center gap-1">
           {source && <Badge variant="secondary">{source}</Badge>}
           {item.evidenceUrl && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              render={
-                <a
-                  href={item.evidenceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`Open link for ${item.title}`}
-                />
-              }
+            <a
+              href={item.evidenceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Open link for ${item.title}`}
+              className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
             >
               <ExternalLink />
-            </Button>
+            </a>
           )}
           <ItemDialog
             type={item.type}

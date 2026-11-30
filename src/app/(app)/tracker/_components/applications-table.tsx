@@ -1,11 +1,19 @@
 import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import type { TrackerApplication } from "@/lib/applications";
+import { dayIn } from "@/lib/time-zone";
 import { formatDay } from "@/lib/tracker";
 import { FavoriteButton } from "./favorite-button";
 import { StatusBadge } from "./status-badge";
 
-export function ApplicationsTable({ apps }: { apps: TrackerApplication[] }) {
+export function ApplicationsTable({
+  apps,
+  timeZone,
+}: {
+  apps: TrackerApplication[];
+  /** The viewer's IANA zone, for the day a record was added. */
+  timeZone: string;
+}) {
   const now = new Date();
   // `relative` keeps the sr-only header text inside the scroller; without it that
   // text escapes the clipping and widens the whole page on phones.
@@ -28,7 +36,7 @@ export function ApplicationsTable({ apps }: { apps: TrackerApplication[] }) {
         </thead>
         <tbody>
           {apps.map((a) => {
-            const day = a.appliedAt ?? a.createdAt.toISOString().slice(0, 10);
+            const day = a.appliedAt ?? dayIn(timeZone, a.createdAt);
             return (
               <tr key={a.id} className="border-b last:border-0 hover:bg-muted/40">
                 <td className="px-4 py-2.5 whitespace-nowrap text-muted-foreground tabular-nums">

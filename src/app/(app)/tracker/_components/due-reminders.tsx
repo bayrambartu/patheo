@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { MAX_DUE_REMINDERS } from "@/lib/reminders-server";
 import { reminderStatus, type ReminderView } from "@/lib/reminders";
-import { formatDayFull, todayUtc } from "@/lib/tracker";
+import { formatDayFull } from "@/lib/tracker";
 import { setReminderDoneAction } from "../actions";
 import { ReminderButton } from "./reminder-button";
 import { ReminderLive } from "./reminder-live";
@@ -10,9 +10,8 @@ import { ReminderStatusBadge } from "./reminder-status";
 /** Overdue and today's reminders across all applications. */
 const MAX_SHOWN = 10;
 
-export function DueReminders({ reminders }: { reminders: ReminderView[] }) {
+export function DueReminders({ reminders, today }: { reminders: ReminderView[]; today: string }) {
   if (reminders.length === 0) return null;
-  const today = todayUtc();
   const shown = reminders.slice(0, MAX_SHOWN);
   const more = reminders.length - shown.length;
   return (

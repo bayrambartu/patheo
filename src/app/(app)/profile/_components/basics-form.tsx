@@ -90,8 +90,8 @@ export function BasicsForm({ values }: { values: BasicsValues }) {
       </div>
 
       <fieldset className="space-y-4 border-t pt-4">
-        <legend className="text-sm font-medium">Contact details</legend>
-        <p className="text-xs text-muted-foreground">
+        <legend className="float-left mb-1 w-full text-sm font-medium">Contact details</legend>
+        <p className="clear-both mt-0 text-xs text-muted-foreground">
           These are printed at the top of your CVs. All optional.
         </p>
         <div className="grid gap-4 sm:grid-cols-2">

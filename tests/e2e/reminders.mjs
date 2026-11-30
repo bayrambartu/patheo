@@ -76,12 +76,13 @@ async function logApp(page, company) {
   await dlg.waitFor({ state: "hidden" });
   await page.getByRole("table", { name: "Your applications" }).getByRole("link", { name: company, exact: true }).waitFor();
 }
-const ctxA = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const ctxA = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: "UTC" });
 const pageA = await ctxA.newPage(); watch(pageA, "A"); capture(pageA);
-const ctxB = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const ctxB = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: "UTC" });
 const pageB = await ctxB.newPage(); watch(pageB, "B");
 const anon = await browser.newContext();
 const A = email("a"), B = email("b");
+// Pinned to UTC above (timezoneId): the app now uses the browser's day, and these expectations are UTC days.
 const today = new Date().toISOString().slice(0, 10);
 const plusDays = (n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 await register(pageA, "Rita Reminder", A);
@@ -285,12 +286,12 @@ await step("B cannot see A's reminders on the tracker or A's application page", 
 console.log("== Look and feel");
 await step("dark mode and a 390px phone: no sideways scrolling, Due panel readable", async () => {
   addSql(uidA, APP, -1, "dark overdue note with a fairly long text so that it has to wrap on a small phone screen properly");
-  const dark = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark", storageState: await ctxA.storageState() });
+  const dark = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark", storageState: await ctxA.storageState(), timezoneId: "UTC" });
   const p = await dark.newPage(); watch(p, "dark");
   await p.goto(`${BASE}/tracker`); await due(p).waitFor();
   await p.screenshot({ path: join(SHOTS, "rm02-due-dark.png"), fullPage: true });
   await dark.close();
-  const m = await browser.newContext({ viewport: { width: 390, height: 800 }, storageState: await ctxA.storageState() });
+  const m = await browser.newContext({ viewport: { width: 390, height: 800 }, storageState: await ctxA.storageState(), timezoneId: "UTC" });
   const mp = await m.newPage(); watch(mp, "mobile");
   for (const [url, shot] of [[`${BASE}/tracker`, "rm03-due-mobile.png"], [`${BASE}/tracker/${APP}`, "rm04-card-mobile.png"]]) {
     await mp.goto(url); await mp.waitForTimeout(300);

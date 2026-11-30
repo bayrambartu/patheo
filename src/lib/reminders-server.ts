@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { applications, reminders } from "@/db/schema";
 import { sortReminders, type ReminderView } from "./reminders";
-import { timestampToDay, todayUtc } from "./tracker";
+import { timestampToDay } from "./tracker";
 
 /**
  * Reminder data access, scoped by user id (a reminder belongs to the user AND
@@ -44,8 +44,8 @@ function toView(r: Row): ReminderView {
   };
 }
 
-/** Every reminder of one of the user's applications, sorted with sortReminders. [] if not the user's. */
-export async function listApplicationReminders(userId: string, applicationId: string): Promise<ReminderView[]> {
+/** Every reminder of one of the user's applications, sorted with sortReminders (`today` = the user's day). [] if not the user's. */
+export async function listApplicationReminders(userId: string, applicationId: string, today: string): Promise<ReminderView[]> {
   if (!z.uuid().safeParse(applicationId).success) return [];
   const rows = await db
     .select(columns)
@@ -58,17 +58,17 @@ export async function listApplicationReminders(userId: string, applicationId: st
         eq(reminders.applicationId, applicationId),
       ),
     );
-  return sortReminders(rows.map(toView), todayUtc());
+  return sortReminders(rows.map(toView), today);
 }
 
 /** At most this many are returned (oldest first); the cap keeps the tracker page bounded. */
 export const MAX_DUE_REMINDERS = 200;
 
-/** Open (not done) reminders due today or earlier, across all the user's applications, oldest first, at most MAX_DUE_REMINDERS. */
-export async function listDueReminders(userId: string): Promise<ReminderView[]> {
-  // Anything before the start of tomorrow (UTC) is due today or earlier,
-  // whatever time of day the due day was stored at.
-  const startOfTomorrow = new Date(new Date(`${todayUtc()}T00:00:00Z`).getTime() + 86_400_000);
+/** Open (not done) reminders due `today` (the user's day) or earlier, across all the user's applications, oldest first, at most MAX_DUE_REMINDERS. */
+export async function listDueReminders(userId: string, today: string): Promise<ReminderView[]> {
+  // due_at is the due DAY stored at 12:00 UTC, so "today or earlier" in the
+  // user's day is "before 00:00 UTC of the day after `today`" (as a day label).
+  const startOfTomorrow = new Date(new Date(`${today}T00:00:00Z`).getTime() + 86_400_000);
   const rows = await db
     .select(columns)
     .from(reminders)

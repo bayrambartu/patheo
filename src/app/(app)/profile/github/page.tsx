@@ -1,9 +1,12 @@
+import { PageContainer, PageHeader } from "@/components/page-container";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getGithubPageData } from "@/lib/github-server";
 import { getSession } from "@/lib/session";
-import { formatDayFull, timestampToDay } from "@/lib/tracker";
+import { dayIn } from "@/lib/time-zone";
+import { getUserTimeZone } from "@/lib/time-zone-server";
+import { formatDayFull } from "@/lib/tracker";
 import { RefreshGithub } from "../../settings/_components/github-actions";
 import { ImportForm } from "./_components/import-form";
 
@@ -13,9 +16,10 @@ export default async function GithubImportPage() {
   const session = await getSession();
   if (!session?.user?.id) redirect("/login");
   const data = await getGithubPageData(session.user.id);
+  const timeZone = await getUserTimeZone();
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <PageContainer width="narrow">
       <Link
         href="/profile"
         className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
@@ -23,13 +27,10 @@ export default async function GithubImportPage() {
         <ArrowLeft className="size-4" />
         Profile
       </Link>
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Import from GitHub</h1>
-        <p className="mt-2 max-w-prose text-sm text-muted-foreground">
-          Patheo reads only your public, non-fork repositories and never changes anything on GitHub.
-          Nothing is added until you select it, and only what GitHub itself says is used.
-        </p>
-      </header>
+      <PageHeader
+        title="Import from GitHub"
+        description="Patheo reads only your public, non-fork repositories and never changes anything on GitHub. Nothing is added until you select it, and only what GitHub itself says is used."
+      />
 
       {!data.linked ? (
         <section className="rounded-xl border bg-card p-5 text-card-foreground">
@@ -47,7 +48,7 @@ export default async function GithubImportPage() {
           {data.fetchedAt ? (
             <p className="text-sm text-muted-foreground">
               {data.login ? `${data.login}, ` : ""}last fetched{" "}
-              {formatDayFull(timestampToDay(data.fetchedAt))}.
+              {formatDayFull(dayIn(timeZone, data.fetchedAt))}.
             </p>
           ) : (
             <section className="space-y-1 rounded-xl border bg-card p-5 text-card-foreground">
@@ -64,6 +65,6 @@ export default async function GithubImportPage() {
           )}
         </>
       )}
-    </div>
+    </PageContainer>
   );
 }

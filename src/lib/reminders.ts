@@ -9,7 +9,7 @@
  */
 
 import { z } from "zod";
-import { isValidDay, todayUtc } from "./tracker";
+import { isValidDay } from "./tracker";
 
 export const MAX_REMINDER_NOTE_CHARS = 300;
 export const MAX_OPEN_REMINDERS_PER_APPLICATION = 20;
@@ -31,7 +31,7 @@ export type ReminderView = {
 
 export type ReminderStatus = "overdue" | "today" | "upcoming" | "done";
 
-/** "done" when doneAt is set, else compares dueDay with today (UTC day). */
+/** "done" when doneAt is set, else compares dueDay with `today` (the user's day). */
 export function reminderStatus(r: Pick<ReminderView, "dueDay" | "doneAt">, today: string): ReminderStatus {
   if (r.doneAt) return "done";
   if (r.dueDay < today) return "overdue";
@@ -43,7 +43,7 @@ export function reminderStatus(r: Pick<ReminderView, "dueDay" | "doneAt">, today
 function lastAllowedDay(today: string): string {
   const d = new Date(`${today}T00:00:00Z`);
   d.setUTCFullYear(d.getUTCFullYear() + 2);
-  return todayUtc(d);
+  return d.toISOString().slice(0, 10);
 }
 
 /**
@@ -51,12 +51,12 @@ function lastAllowedDay(today: string): string {
  * a valid date, not more than 2 years ahead; past days allowed back to MIN_REMINDER_DAY), note (optional,
  * trimmed, <= MAX_REMINDER_NOTE_CHARS).
  *
- * `today` (a UTC day) is injectable for tests; the application's ownership is
+ * `today` is the user's day (getUserToday()); the application's ownership is
  * checked by the action, not here.
  */
 export function parseReminderForm(
   fd: FormData,
-  today: string = todayUtc(),
+  today: string,
 ): { ok: true; data: { applicationId: string; day: string; note: string | null } } | { ok: false; error: string } {
   const applicationId = String(fd.get("applicationId") ?? "").trim();
   if (!z.uuid().safeParse(applicationId).success) return { ok: false, error: "Application not found." };

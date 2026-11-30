@@ -2,7 +2,9 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { applications, jobAnalyses } from "@/db/schema";
+import { getAnalyzer } from "./analyzer";
 import { makeInputsHasher } from "./inputs-hash";
+import { analysisIsCurrent } from "./keyword-analyzer";
 import { listProfileItems } from "./profile";
 import { computeSkillsGap, type GapInput, type SkillGap } from "./skills-gap";
 
@@ -15,7 +17,7 @@ export type SkillsGapData = {
   gaps: SkillGap[];
   /** How many of the user's applications have an analysis (the empty state uses it). */
   analysedCount: number;
-  /** Analyses whose posting or profile changed since (their gaps may be out of date). */
+  /** Analyses whose posting or profile changed since, or whose analyser changed (their gaps may be out of date). */
   staleCount: number;
 };
 
@@ -29,6 +31,7 @@ export async function getSkillsGapData(userId: string): Promise<SkillsGapData> {
         postingText: applications.postingText,
         requirements: jobAnalyses.requirements,
         inputsHash: jobAnalyses.inputsHash,
+        model: jobAnalyses.model,
       })
       .from(applications)
       .innerJoin(jobAnalyses, eq(jobAnalyses.applicationId, applications.id))
@@ -44,7 +47,9 @@ export async function getSkillsGapData(userId: string): Promise<SkillsGapData> {
   }));
   // The profile is sorted and serialised once, then hashed with each posting.
   const hashWith = makeInputsHasher(items);
-  const staleCount = rows.filter((r) => hashWith(r.postingText ?? "") !== r.inputsHash).length;
+  // Stale = the posting or profile changed, or a different analyser is active now.
+  const model = getAnalyzer()?.model;
+  const staleCount = rows.filter((r) => !analysisIsCurrent(r, hashWith(r.postingText ?? ""), model)).length;
 
   return { gaps: computeSkillsGap(inputs), analysedCount: rows.length, staleCount };
 }

@@ -13,18 +13,20 @@ import {
 } from "./analysis";
 import { fixtureAnalyzer } from "./fixture-analyzer";
 import { makeInputsHasher } from "./inputs-hash";
+import { analysisIsCurrent, keywordAnalyzer, keywordGateError } from "./keyword-analyzer";
 import { listProfileItems } from "./profile";
 
 /**
- * The analyser to use, or null when none is configured.
+ * The analyser to use, or null when none is available.
  *
- * The Claude-backed analyser is added in the next step, together with the API
- * key; until then analysis is simply "not switched on". ANALYZER_FIXTURE=1 swaps
- * in a deterministic test double (local development and tests only).
+ * Without an API key the free keyword analyser does the work, so analysis is
+ * always available. ANALYZER_FIXTURE=1 swaps in a deterministic test double
+ * (local development and tests only).
  */
 export function getAnalyzer(): JobAnalyzer | null {
   if (process.env.ANALYZER_FIXTURE === "1") return fixtureAnalyzer;
-  return null;
+  // The Claude analyser slots in here later, ahead of the keyword one, when an API key is set.
+  return keywordAnalyzer;
 }
 
 export const analysisAvailable = () => getAnalyzer() !== null;
@@ -119,17 +121,18 @@ export async function analyzeApplication(
   const inputsHash = hashInputs(posting, items);
   const existing = await db.query.jobAnalyses.findFirst({
     where: eq(jobAnalyses.applicationId, app.id),
-    columns: { inputsHash: true },
+    columns: { inputsHash: true, model: true },
   });
-  // Nothing changed since the last run: no new analysis, no usage.
-  if (existing?.inputsHash === inputsHash) return { ok: true, cached: true };
+  // Nothing changed since the last run, and by the same analyser: no new analysis, no usage.
+  if (analysisIsCurrent(existing, inputsHash, analyzer?.model)) return { ok: true, cached: true };
 
   if (!analyzer) return { error: "Analysis isn't switched on yet." };
 
   // Reserve the usage row before the paid call (see reserveAiUsage), so a
-  // concurrent analysis or reword cannot slip past the limit.
-  const reservation = await reserveAiUsage(userId, "analysis", app.id);
-  if (!reservation) {
+  // concurrent analysis or reword cannot slip past the limit. A free analyser
+  // (`paid: false`, the keyword matcher) reserves nothing and is never limited.
+  const reservation = analyzer.paid === false ? null : await reserveAiUsage(userId, "analysis", app.id);
+  if (analyzer.paid !== false && !reservation) {
     return { error: `You've used this month's ${monthlyLimit()} analyses. The limit resets on the 1st.` };
   }
 
@@ -142,6 +145,9 @@ export async function analyzeApplication(
     let raw;
     try {
       extracted = normalizeExtracted(await analyzer.extractRequirements(posting));
+      // The keyword analyser's own message covers "found 0" too.
+      const tooFew = keywordGateError(analyzer.model, extracted.length);
+      if (tooFew) return { error: tooFew };
       if (extracted.length === 0) {
         return { error: "Couldn't find any requirements in that posting. Check that the description was pasted in full." };
       }
@@ -173,6 +179,6 @@ export async function analyzeApplication(
     });
     return { ok: true, cached: false };
   } finally {
-    if (!keep) await releaseAiUsage(reservation);
+    if (!keep && reservation) await releaseAiUsage(reservation);
   }
 }

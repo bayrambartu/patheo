@@ -6,12 +6,14 @@ import {
   UserCard,
   UserCardSkeleton,
 } from "./_components/session";
+import { TimeZoneSync } from "./_components/time-zone-sync";
 
 // The frame is static; everything that needs the session streams in behind a
 // Suspense boundary so the shell can be prerendered.
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <div className="flex min-h-screen flex-1 flex-col md:flex-row">
+      <TimeZoneSync />
       {/* Phones: a top bar, since the sidebar is hidden there. */}
       <header className="border-b border-zinc-200 p-3 md:hidden dark:border-zinc-800">
         <div className="flex items-center justify-between gap-3">

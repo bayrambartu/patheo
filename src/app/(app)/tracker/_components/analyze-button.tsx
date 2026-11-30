@@ -30,11 +30,14 @@ export function AnalyzeButton({
     <form action={action} className="flex flex-col items-end gap-2">
       <input type="hidden" name="id" value={id} />
       <Submit label={label} disabled={disabled} />
-      {state?.ok && state.cached && (
-        <p role="status" className="text-xs text-muted-foreground">
-          Already up to date. Nothing changed since the last analysis.
-        </p>
-      )}
+      {/* Always mounted so screen readers announce the text when it appears. */}
+      <div role="status" aria-live="polite" className="max-w-xs empty:hidden">
+        {state?.ok && state.cached && (
+          <p className="text-xs text-muted-foreground">
+            Already up to date. Nothing changed since the last analysis.
+          </p>
+        )}
+      </div>
       {state?.error && (
         <div className="max-w-xs">
           <ErrorMessage message={state.error} />

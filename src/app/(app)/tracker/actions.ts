@@ -13,6 +13,7 @@ import {
   parseReminderForm,
 } from "@/lib/reminders";
 import { requireUserId } from "@/lib/session";
+import { getUserToday } from "@/lib/time-zone-server";
 import {
   MAX_APPLICATIONS_PER_USER,
   MAX_EVENTS_PER_APPLICATION,
@@ -22,7 +23,6 @@ import {
   parseNote,
   parseStatus,
   parseStatusChange,
-  todayUtc,
 } from "@/lib/tracker";
 
 export type ActionState = { ok?: boolean; error?: string; cached?: boolean } | undefined;
@@ -70,7 +70,7 @@ export async function createApplicationAction(
   }
 
   // Anything past "saved" has been sent, so it has an applied date.
-  const appliedAt = status === "saved" ? null : (parsed.data.appliedAt ?? todayUtc());
+  const appliedAt = status === "saved" ? null : (parsed.data.appliedAt ?? (await getUserToday()));
 
   await db.transaction(async (tx) => {
     const [row] = await tx
@@ -132,7 +132,7 @@ export async function changeStatusAction(
     return { error: "This application has too many events." };
   }
 
-  const day = parsed.data.day ?? todayUtc();
+  const day = parsed.data.day ?? (await getUserToday());
 
   // First time it leaves "saved" it gets an applied date. Withdrawing something
   // that was never sent doesn't count as applying.
@@ -177,7 +177,7 @@ export async function addNoteAction(
     applicationId: existing.id,
     type: parsed.data.type,
     note: parsed.data.note,
-    occurredAt: dayToTimestamp(parsed.data.day ?? todayUtc()),
+    occurredAt: dayToTimestamp(parsed.data.day ?? (await getUserToday())),
   });
   await db
     .update(applications)
@@ -276,7 +276,7 @@ export async function addReminderAction(
 ): Promise<ActionState> {
   const userId = await requireUserId();
 
-  const parsed = parseReminderForm(formData);
+  const parsed = parseReminderForm(formData, await getUserToday());
   if (!parsed.ok) return { error: parsed.error };
   const { applicationId, day, note } = parsed.data;
 

@@ -7,14 +7,20 @@ import {
   type JobRequirement,
   type MatchLevel,
 } from "@/lib/analysis";
-import { formatDayFull, timestampToDay } from "@/lib/tracker";
+import { KEYWORD_ANALYZER_MODEL } from "@/lib/keyword-analyzer";
+import { formatDayFull } from "@/lib/tracker";
 import { AnalyzeButton } from "./analyze-button";
 
 type Analysis = {
   score: number;
   requirements: JobRequirement[];
   createdAt: Date;
+  /** Which analyser made it; KEYWORD_ANALYZER_MODEL means a keyword match. */
+  model: string;
 };
+
+const KEYWORD_NOTE =
+  "Compares the technologies named in the posting with your profile. Years of experience, degrees and spoken languages aren't checked.";
 
 const GROUPS: { match: MatchLevel; title: string; icon: typeof Check; tone: string; hint?: string }[] = [
   {
@@ -35,6 +41,8 @@ export function AnalysisCard({
   analysis,
   stale,
   itemTitles,
+  analyzerModel,
+  analysedDay,
 }: {
   applicationId: string;
   hasPosting: boolean;
@@ -44,8 +52,13 @@ export function AnalysisCard({
   /** The posting or the profile changed after this analysis was made. */
   stale: boolean;
   itemTitles: Record<string, string>;
+  /** The analyser that would run now (undefined when none). */
+  analyzerModel?: string;
+  /** Day the analysis was made, in the viewer's time zone ("YYYY-MM-DD"). */
+  analysedDay?: string;
 }) {
   const summary = analysis ? summarize(analysis.requirements) : null;
+  const keyword = analysis?.model === KEYWORD_ANALYZER_MODEL;
 
   return (
     <section
@@ -59,12 +72,24 @@ export function AnalysisCard({
           </h2>
           {analysis && (
             <p className="text-xs text-muted-foreground">
-              Analysed {formatDayFull(timestampToDay(analysis.createdAt))}
+              {keyword && <span className="font-medium text-foreground">Keyword match · </span>}
+              Analysed {formatDayFull(analysedDay ?? null)}
             </p>
+          )}
+          {analysis && keyword && (
+            <p className="mt-1 max-w-prose text-xs text-muted-foreground">{KEYWORD_NOTE}</p>
           )}
         </div>
         {hasPosting && available && (
-          <AnalyzeButton id={applicationId} label={analysis ? "Re-analyze" : "Analyze fit"} />
+          <AnalyzeButton id={applicationId} label={
+              analysis
+                ? keyword
+                  ? "Re-check"
+                  : "Re-analyze"
+                : analyzerModel === KEYWORD_ANALYZER_MODEL
+                  ? "Check fit"
+                  : "Analyze fit"
+            } />
         )}
       </div>
 
@@ -74,7 +99,9 @@ export function AnalysisCard({
             ? "Add the job posting to see how well your profile fits. Use Edit and paste the full description."
             : !available
               ? "Fit analysis isn't switched on yet. Your posting and profile are saved and will be used as soon as it is."
-              : "Compare this posting with your profile: what you already cover and what is missing."}
+              : analyzerModel === KEYWORD_ANALYZER_MODEL
+                ? "Compares the technologies named in the posting with your profile: what you already cover and what is missing. Years of experience, degrees and spoken languages aren't checked."
+                : "Compare this posting with your profile: what you already cover and what is missing."}
         </p>
       )}
 
@@ -86,7 +113,7 @@ export function AnalysisCard({
               className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200"
             >
               Your profile or the posting changed since this analysis, so it may be out of date.
-              {available ? " Re-analyze to refresh it." : ""}
+              {available ? (keyword ? " Re-check to refresh it." : " Re-analyze to refresh it.") : ""}
             </p>
           )}
 

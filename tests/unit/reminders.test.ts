@@ -51,6 +51,12 @@ t("days before the minimum (year 0000 etc.) are rejected with an error, not thro
   assert.equal(parse({ day: "2000-01-02" }).ok, true);
 });
 t("limits are sane (open <= total)", () => assert.ok(MAX_OPEN_REMINDERS_PER_APPLICATION <= MAX_REMINDERS_PER_APPLICATION));
+t("the two-year limit moves with the given today (the user's day)", () => {
+  const p = (today: string, day: string) => parseReminderForm(form({ applicationId: APP, day }), today).ok;
+  assert.equal(p("2026-11-30", "2028-11-30"), true);
+  assert.equal(p("2026-11-29", "2028-11-30"), false);
+  assert.equal(p("2026-11-30", "2028-12-01"), false);
+});
 t("up to two years ahead is fine, beyond is not", () => {
   assert.equal(parse({ day: "2028-11-29" }).ok, true);
   assert.equal(parse({ day: "2028-11-30" }).ok, false);

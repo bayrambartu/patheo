@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const base = "flex items-center rounded-lg px-3 py-2 text-sm font-medium transition";
+const base = "flex items-center rounded-lg px-3 py-2 text-sm font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-amber-500";
 const idle = "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-900";
 const on = "bg-amber-500/15 text-amber-700 dark:text-amber-300";
 

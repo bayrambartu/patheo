@@ -86,7 +86,7 @@ async function setStatus(page, status, note) {
 }
 const appId = (company, email) => sql(`select a.id from application a join "user" u on u.id=a.user_id where a.company='${company}' and u.email='${email}'`);
 
-const ctxA = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "light" });
+const ctxA = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "light", timezoneId: "UTC" });
 const page = await ctxA.newPage();
 watch(page, "A"); capture(page);
 
@@ -429,7 +429,7 @@ await step("B cannot delete A's application with a forged request; A's delete ca
 
 console.log("== Look and feel");
 await step("dark mode", async () => {
-  const dark = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark", storageState: await ctxA.storageState() });
+  const dark = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark", storageState: await ctxA.storageState(), timezoneId: "UTC" });
   const p = await dark.newPage(); watch(p, "dark");
   await p.goto(`${BASE}/tracker`);
   await p.locator('section[aria-labelledby="pipeline-title"]').waitFor();
@@ -439,7 +439,7 @@ await step("dark mode", async () => {
   await dark.close();
 });
 await step("mobile: no horizontal overflow, the top-bar menu navigates, sign-out is reachable", async () => {
-  const m = await browser.newContext({ viewport: { width: 390, height: 800 }, storageState: await ctxA.storageState() });
+  const m = await browser.newContext({ viewport: { width: 390, height: 800 }, storageState: await ctxA.storageState(), timezoneId: "UTC" });
   const p = await m.newPage();
   await p.goto(`${BASE}/tracker`);
   await p.locator('section[aria-labelledby="pipeline-title"]').waitFor();

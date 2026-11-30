@@ -58,3 +58,26 @@ v1 ships with every key-free feature working: the Job Tracker, profile, fit anal
 - A GitHub-only account may set a password, and may delete itself by typing its name or DELETE, with only a live session. This is intended.
 - The session-version check moves to JWT decode time, because Auth.js decodes the cookie without the `jwt` callback when it links an account (review V4, blocker).
 - Imported GitHub language skills have no level (`null`): GitHub says nothing about proficiency, and inventing one would break the no-fabrication rule. The user can set a level later on the profile.
+
+## v1 polish list (from the user's manual test, 2026-11-30)
+1. **Weekly chart uses the UTC day, not the user's day** (bug). `todayUtc()` in `src/lib/tracker.ts` decides "this week". At 02:45 in Istanbul (23:45 UTC Sunday) the chart ended at the week of Nov 23, so three applications dated Monday Nov 30 were not shown at all. Fix: know the user's time zone (browser-detected, stored per user or in a cookie) and compute "today" there; check every other `todayUtc` caller (reminders due/overdue, date defaults).
+2. **Password reset by email** is missing. A user who set a password and forgot it is stuck (happened in the manual test; fixed by hand in the dev database). Needs an email provider, so decide with the user before deploy.
+3. **Manual add allows a duplicate entry** of the same type and title (a manual "C# · Beginner" next to an imported "C#"). Warn, or offer to edit the existing entry instead.
+4. **Page alignment is inconsistent**: Job Tracker and Profile are centred at different widths, Settings is left-aligned. Pick one content width and alignment.
+5. **"Contact details" heading** on the profile form has a large gap before its hint text.
+6. **Sidebar link keeps a focus ring after a mouse click** (seen on Profile); should show only for keyboard focus.
+7. ~~Imported project dates say "Present"~~: **the user decided to keep it** (2026-11-30).
+8. **Key-free fit by keyword matching** (user decision, 2026-11-30): the "no key means analysis is off" rule is replaced. Without a key, a keyword analyser finds well-known technologies in the posting and looks for them in the profile; the result is labelled "Keyword match", costs no AI usage, and a posting with fewer than 3 recognised technologies is not scored.
+9. **Outline buttons are faint in the light theme** (e.g. "Download my data (JSON)" on Settings reads as plain text). Pre-existing; check `--border` contrast for the outline variant.
+10. Done in the polish wave: items 1, 4, 5, 6, 8. Open: 2 (password reset, needs an email provider decision), 3 (duplicate-entry warning, task P-D), 9.
+
+### Polish wave tasks
+Contracts written by the orchestrator: `src/lib/time-zone.ts`, `src/lib/time-zone-server.ts`, `src/lib/keyword-analyzer.ts` (stubs), `JobAnalyzer.paid` in `src/lib/analysis.ts`.
+
+| Id | Owner | Files | Output |
+|---|---|---|---|
+| P-K | backend | `src/lib/keyword-analyzer.ts`, `src/lib/analyzer.ts`, `tests/unit/keyword-analyzer.test.ts` | keyword analyser, wired in as the default analyser; free analysers skip the usage reservation; the cache also keys on the analyser |
+| P-T | backend | `src/lib/tracker.ts`, `src/lib/reminders.ts`, `src/lib/reminders-server.ts`, `src/app/(app)/tracker/actions.ts`, `tests/unit/time-zone.test.ts`, existing unit tests of those files | every "today" on the server is the user's day |
+| P-F | frontend | app layout and its `_components`, tracker / profile / settings / skills pages and their `_components` | time zone cookie sync, call sites of `getUserToday`, "Keyword match" card copy, layout alignment, contact-details gap, focus ring |
+| P-D | backend, then frontend | profile actions, item dialog | duplicate-entry warning (after the wave above) |
+| P-Q | qa | `tests/e2e/**`, `scripts/verify.sh` request | the "analysis off" suite becomes "analysis keywords"; a time zone check |

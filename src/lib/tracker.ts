@@ -156,13 +156,17 @@ export function computeMetrics(
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Weekly applications (Monday-based weeks, UTC)                             */
+/*  Weekly applications (Monday-based weeks, in the user's day)               */
 /* -------------------------------------------------------------------------- */
 
 export type WeekBucket = { start: string; count: number };
 
 const DAY_MS = 86_400_000;
 
+/**
+ * The UTC calendar day. Do NOT use it to decide "today" for a user (their day
+ * can differ by up to a day): use getUserToday() / todayIn() from ./time-zone.
+ */
 export function todayUtc(now = new Date()): string {
   return now.toISOString().slice(0, 10);
 }
@@ -173,13 +177,17 @@ export function mondayOf(day: string): string {
   return new Date(d.getTime() - sinceMonday * DAY_MS).toISOString().slice(0, 10);
 }
 
-/** The last `weeks` weeks, oldest first, the current week last. */
+/**
+ * The last `weeks` weeks, oldest first, the current week last. `today` is the
+ * user's calendar day ("YYYY-MM-DD"); the current week is the Monday-based
+ * week containing it.
+ */
 export function weeklyApplications(
   apps: Pick<MetricApplication, "status" | "appliedAt">[],
-  now = new Date(),
+  today: string,
   weeks = 8,
 ): WeekBucket[] {
-  const thisMonday = new Date(`${mondayOf(todayUtc(now))}T00:00:00Z`).getTime();
+  const thisMonday = new Date(`${mondayOf(today)}T00:00:00Z`).getTime();
   const buckets: WeekBucket[] = [];
   for (let i = weeks - 1; i >= 0; i--) {
     buckets.push({

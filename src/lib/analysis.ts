@@ -44,6 +44,12 @@ export type MatchableItem = Pick<
 export interface JobAnalyzer {
   /** Recorded with each result, e.g. the model name. */
   readonly model: string;
+  /**
+   * False for analysers that cost nothing (the keyword matcher): they never
+   * reserve `ai_usage`. Omitted means paid, so a new model-backed analyser is
+   * counted against the monthly limit by default.
+   */
+  readonly paid?: boolean;
   extractRequirements(postingText: string): Promise<ExtractedRequirement[]>;
   matchRequirements(
     requirements: ExtractedRequirement[],

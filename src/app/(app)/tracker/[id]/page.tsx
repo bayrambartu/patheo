@@ -2,13 +2,17 @@ import { ArrowLeft, ExternalLink, FileText } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
+import { PageContainer, PageHeader } from "@/components/page-container";
 import { buttonVariants } from "@/components/ui/button";
-import { analysisAvailable, hashInputs } from "@/lib/analyzer";
+import { analysisAvailable, getAnalyzer, hashInputs } from "@/lib/analyzer";
+import { analysisIsCurrent } from "@/lib/keyword-analyzer";
 import { getAnalysis, getApplicationDetail } from "@/lib/applications";
 import { listProfileItems } from "@/lib/profile";
 import { listApplicationReminders } from "@/lib/reminders-server";
 import { getSession } from "@/lib/session";
-import { formatDayFull, timestampToDay } from "@/lib/tracker";
+import { dayIn } from "@/lib/time-zone";
+import { getUserTimeZone, getUserToday } from "@/lib/time-zone-server";
+import { formatDayFull } from "@/lib/tracker";
 import { AnalysisCard } from "../_components/analysis-card";
 import { ApplicationDialog } from "../_components/application-dialog";
 import { DeleteApplication } from "../_components/delete-application";
@@ -34,16 +38,20 @@ export default async function ApplicationPage({ params }: PageProps<"/tracker/[i
   const { application: a, events } = detail;
 
   // The analysis is out of date when the posting or any profile entry changed after it.
+  const [today, timeZone] = await Promise.all([getUserToday(), getUserTimeZone()]);
+  const analyzerModel = getAnalyzer()?.model;
   const [analysis, items, reminders] = await Promise.all([
     getAnalysis(a.id),
     listProfileItems(session.user.id),
-    listApplicationReminders(session.user.id, a.id),
+    listApplicationReminders(session.user.id, a.id, today),
   ]);
-  const stale = analysis ? analysis.inputsHash !== hashInputs(a.postingText ?? "", items) : false;
+  const stale = analysis
+    ? !analysisIsCurrent(analysis, hashInputs(a.postingText ?? "", items), analyzerModel)
+    : false;
   const itemTitles = Object.fromEntries(items.map((i) => [i.id, i.title]));
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <PageContainer width="wide">
       <Link
         href="/tracker"
         className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
@@ -102,6 +110,8 @@ export default async function ApplicationPage({ params }: PageProps<"/tracker/[i
             applicationId={a.id}
             hasPosting={Boolean(a.postingText?.trim())}
             available={analysisAvailable()}
+            analyzerModel={analyzerModel}
+            analysedDay={analysis ? dayIn(timeZone, analysis.createdAt) : undefined}
             analysis={analysis ?? null}
             stale={stale}
             itemTitles={itemTitles}
@@ -117,7 +127,7 @@ export default async function ApplicationPage({ params }: PageProps<"/tracker/[i
             <StatusForm key={a.status} id={a.id} current={a.status} />
           </section>
 
-          <RemindersCard applicationId={a.id} reminders={reminders} />
+          <RemindersCard applicationId={a.id} reminders={reminders} today={today} />
 
           <section
             aria-labelledby="note-title"
@@ -148,7 +158,7 @@ export default async function ApplicationPage({ params }: PageProps<"/tracker/[i
             <dl className="space-y-3 text-sm">
               <Row label="Applied" value={formatDayFull(a.appliedAt)} />
               <Row label="Source" value={a.source} />
-              <Row label="Added" value={formatDayFull(timestampToDay(a.createdAt))} />
+              <Row label="Added" value={formatDayFull(dayIn(timeZone, a.createdAt))} />
               <Row
                 label="Fit"
                 value={a.fitScore === null ? "Not analysed yet" : `${a.fitScore}%`}
@@ -168,7 +178,7 @@ export default async function ApplicationPage({ params }: PageProps<"/tracker/[i
           )}
         </aside>
       </div>
-    </div>
+    </PageContainer>
   );
 }
 

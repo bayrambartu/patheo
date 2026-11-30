@@ -64,11 +64,17 @@ t("mondayOf", () => {
   assert.equal(mondayOf("2026-01-01"), "2025-12-29"); // across a year boundary
 });
 t("8 buckets, oldest first, current week last, counts by applied date", () => {
-  const now = new Date("2026-11-29T10:00:00Z");
-  const w = weeklyApplications([A("1","applied","2026-11-29"),A("2","applied","2026-11-23"),A("3","applied","2026-11-20"),A("4","saved","2026-11-24"),A("5","applied","2026-01-01"),A("6","applied",null)], now);
+  const w = weeklyApplications([A("1","applied","2026-11-29"),A("2","applied","2026-11-23"),A("3","applied","2026-11-20"),A("4","saved","2026-11-24"),A("5","applied","2026-01-01"),A("6","applied",null)], "2026-11-29");
   assert.equal(w.length, 8); assert.equal(w[7].start, "2026-11-23"); assert.equal(w[0].start, "2026-10-05");
   assert.equal(w[7].count, 2); assert.equal(w[6].count, 1); // 11-20 is in the week of 11-16
   assert.equal(w.reduce((a, b) => a + b.count, 0), 3); // saved, too-old and undated are left out
+});
+t("the week follows the user's day: Mon Nov 30 counts in the last bucket when today is Nov 30", () => {
+  const apps = [A("1", "applied", "2026-11-30")];
+  const mine = weeklyApplications(apps, "2026-11-30");
+  assert.equal(mine[7].start, "2026-11-30"); assert.equal(mine[7].count, 1);
+  const utc = weeklyApplications(apps, "2026-11-29"); // the old UTC-day behaviour at 23:45 UTC
+  assert.equal(utc[7].start, "2026-11-23"); assert.equal(utc.reduce((a, b) => a + b.count, 0), 0);
 });
 t("niceAxisMax gives integer midpoints", () => {
   for (const m of [0, 1, 4, 5, 7, 9, 13, 37, 90, 250, 2500]) { const v = niceAxisMax(m); assert.ok(v >= m); assert.equal(v % 2, 0); }

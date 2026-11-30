@@ -1,6 +1,6 @@
 // Real-browser end-to-end test of fit analysis.
-//   node analysis-ui.mjs fixture   (server started with ANALYZER_FIXTURE=1 AI_MONTHLY_LIMIT=3)
-//   node analysis-ui.mjs off       (server started without the flag)
+//   node analysis.mjs fixture   (server started with ANALYZER_FIXTURE=1 AI_MONTHLY_LIMIT=3)
+//   node analysis.mjs keywords     (default server, no flag, no API key: the free keyword matcher)
 import { execSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -26,6 +26,11 @@ async function step(name, fn) {
 const eq = (a, b, what) => { if (a !== b) throw new Error(`${what}: expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`); };
 const has = (t, n, what) => { if (!t.includes(n)) throw new Error(`${what}: "${n}" not found in "${t.replace(/\s+/g, " ").slice(0, 260)}"`); };
 const norm = (s) => s.replace(/\s+/g, " ").trim();
+async function until(fn, what, ms = 10000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) { try { if (await fn()) return; } catch {} await new Promise((r) => setTimeout(r, 150)); }
+  throw new Error(`timed out waiting for ${what}`);
+}
 
 const POSTING = `Senior Backend Engineer at Acme. We build billing software for small businesses.
 
@@ -89,28 +94,210 @@ const ctxA = await browser.newContext({ viewport: { width: 1280, height: 900 }, 
 const page = await ctxA.newPage();
 watch(page, "A"); capture(page);
 
-if (MODE === "off") {
-  console.log("== Analysis switched off");
-  await step("card explains it is not switched on and offers no button", async () => {
-    await register(page, "Ada", emailA);
-    const uid = userId(emailA);
-    addItem(uid, { type: "skill", title: "TypeScript", level: "advanced" });
-    await logApp(page, { company: "Acme", posting: POSTING });
+if (MODE === "keywords") {
+  console.log("== Fit analysis (keyword matcher, no API key, free)");
+  const KW_POSTING = `Backend Engineer at Acme. We build billing software for small businesses.
+
+Requirements:
+- Go
+- PostgreSQL
+- Docker
+- Kubernetes
+
+Nice to have:
+- RabbitMQ
+`;
+  const uidA0 = (await (async () => { await register(page, "Ada Lovelace", emailA); return userId(emailA); })());
+  const goItem = addItem(uidA0, { type: "skill", title: "Go", level: "advanced" });
+  const beItem = addItem(uidA0, { type: "experience", title: "Backend Engineer", org: "Acme", skills: ["PostgreSQL"], desc: "Built the billing API." });
+  const dkItem = addItem(uidA0, { type: "skill", title: "Docker", level: "beginner" });
+
+  await step("log applications: a technical posting, a data-entry posting, a one-technology posting, a too-short posting", async () => {
+    await logApp(page, { company: "Acme", posting: KW_POSTING });
+    await logApp(page, { company: "DataEntry", role: "Data Entry Clerk", posting: "We need a careful person for data entry. Requirements:\n- Attention to detail\n- Good communication\n- Fast typing\n- Reliable and punctual\nYou will enter customer records all day and check them for mistakes before they are filed." });
+    await logApp(page, { company: "OneTech", posting: "Support engineer. Requirements:\n- Excellent written English\n- Customer empathy\n- Some SQL knowledge\n- Willingness to work shifts and learn our internal tools quickly." });
+    await logApp(page, { company: "Short", posting: "Looking for a developer. Apply now." });
+  });
+  await step("before analysing: the keyword invitation and a 'Check fit' button (not 'Analyze fit')", async () => {
+    // Catches: the old AI wording or a missing button on a key-free server.
     await openApp(page, "Acme");
     const t = norm(await card(page).innerText());
-    has(t, "isn't switched on yet", "message");
-    eq(await card(page).getByRole("button").count(), 0, "buttons");
+    has(t, "Compares the technologies named in the posting with your profile", "invitation");
+    await card(page).getByRole("button", { name: "Check fit", exact: true }).waitFor();
+    eq(await card(page).getByRole("button", { name: "Analyze fit" }).count(), 0, "Analyze fit button");
+    eq(t.includes("isn't switched on"), false, "must not claim to be switched off");
   });
-  await step("a previously saved analysis still shows, flagged as out of date, without a re-analyze button", async () => {
-    const id = appId("Acme", emailA);
-    sql(`insert into job_analysis (application_id,requirements,score,model,inputs_hash) values ('${id}','[{"text":"TypeScript","importance":"must","match":"met","profileItemIds":[]},{"text":"Go","importance":"nice","match":"missing","profileItemIds":[]}]','80','fixture','old-hash')`);
-    await page.reload();
-    await card(page).getByText("80%").waitFor();
+  await step("Check fit: score, 'Keyword match' label, explanation line, Re-check button", async () => {
+    // Catches: the free analyser not running at all without an API key, or not labelled.
+    captured.last = null;
+    await card(page).getByRole("button", { name: "Check fit" }).click();
+    await card(page).getByText(/\d+%/).first().waitFor();
     const t = norm(await card(page).innerText());
-    has(t, "Strong fit", "band"); has(t, "may be out of date", "stale notice");
-    eq(await card(page).getByRole("button").count(), 0, "buttons");
-    // a "met" entry whose evidence was deleted must not crash the page
-    has(t, "TypeScript", "requirement");
+    has(t, "Keyword match · Analysed", "label");
+    has(t, "Years of experience, degrees and spoken languages aren't checked", "explanation");
+    await card(page).getByRole("button", { name: "Re-check", exact: true }).waitFor();
+    eq(await card(page).getByRole("button", { name: "Re-analyze" }).count(), 0, "Re-analyze button");
+    has(t, "2 of 5 covered", "Go and PostgreSQL met"); has(t, "1 partly", "Docker is beginner"); has(t, "2 missing (1 must-have)", "missing");
+  });
+  const checkReq = captured.last;
+  await step("Covered / Partly covered / Missing hold the right technologies, must-haves before nice-to-haves", async () => {
+    // Catches: wrong grouping, wrong importance, a profile entry matched to the wrong technology.
+    const sec = async (title) => norm(await card(page).locator("h3", { hasText: new RegExp("^" + title) }).locator("xpath=..").innerText());
+    const covered = await sec("Covered");
+    has(covered, "Go Must-have", "go"); has(covered, "PostgreSQL Must-have", "postgres");
+    has(covered, "Backend Engineer", "evidence chip for PostgreSQL");
+    eq(covered.includes("Docker"), false, "a beginner skill is only partial");
+    const partial = await sec("Partly covered");
+    has(partial, "Docker Must-have", "docker partial");
+    const missing = await sec("Missing");
+    has(missing, "Kubernetes Must-have", "kubernetes"); has(missing, "RabbitMQ Nice to have", "rabbitmq");
+    if (missing.indexOf("Kubernetes") > missing.indexOf("RabbitMQ")) throw new Error("must-have should come before nice-to-have");
+    has(missing, "Only add something to your profile if it's true", "honesty hint");
+    eq(missing.includes("Go Must"), false, "Go must not be missing");
+    await page.screenshot({ path: join(SHOTS, "a05-keywords.png"), fullPage: true });
+  });
+  await step("stored: model keywords-v1, a 64-char hash, the application's fit_score, evidence ids are real, NO ai_usage row", async () => {
+    // Catches: a free analysis being billed against the monthly AI limit, evidence pointing at foreign ids.
+    const id = appId("Acme", emailA);
+    const row = sql(`select score||'|'||model||'|'||length(inputs_hash) from job_analysis where application_id='${id}'`);
+    has(row, "|keywords-v1|64", "analysis row");
+    const score = row.split("|")[0];
+    eq(sql(`select fit_score from application where id='${id}'`), score, "fit_score");
+    eq((await card(page).innerText()).includes(score + "%"), true, "score shown");
+    eq(usage(emailA), "0", "ai_usage rows");
+    const reqs = JSON.parse(sql(`select requirements::text from job_analysis where application_id='${id}'`));
+    eq(reqs.map((r) => r.text).sort().join(","), "Docker,Go,Kubernetes,PostgreSQL,RabbitMQ", "requirements");
+    const ids = new Set([goItem, beItem, dkItem]);
+    for (const r of reqs) for (const pid of r.profileItemIds) if (!ids.has(pid)) throw new Error("evidence id is not a real profile entry");
+    eq(reqs.filter((r) => r.match === "missing").every((r) => r.profileItemIds.length === 0), true, "missing has no evidence");
+  });
+  await step("the tracker list shows the fit", async () => {
+    await page.goto(`${BASE}/tracker`);
+    const row = page.getByRole("table", { name: "Your applications" }).locator("tbody tr").filter({ hasText: "Acme" });
+    has(norm(await row.innerText()), "%", "fit column");
+  });
+  await step("Re-check with nothing changed reports 'Already up to date' and changes nothing", async () => {
+    // Catches: re-running (and re-writing) an analysis whose inputs did not change.
+    await openApp(page, "Acme");
+    const before = sql(`select created_at::text from job_analysis where application_id='${appId("Acme", emailA)}'`);
+    await card(page).getByRole("button", { name: "Re-check" }).click();
+    await card(page).getByText("Already up to date").waitFor();
+    eq(sql(`select created_at::text from job_analysis where application_id='${appId("Acme", emailA)}'`), before, "analysis rewritten");
+    eq(usage(emailA), "0", "usage");
+  });
+  await step("changing the profile marks it out of date; Re-check says 'Re-check to refresh it' and then improves the score", async () => {
+    // Catches: a stale analysis shown as current, or a re-check that does not pick up new profile entries.
+    const id = appId("Acme", emailA);
+    const oldScore = Number(sql(`select score from job_analysis where application_id='${id}'`));
+    addItem(userId(emailA), { type: "skill", title: "Kubernetes", level: "advanced" });
+    await page.reload();
+    const note = card(page).getByRole("status").filter({ hasText: "may be out of date" });
+    await note.waitFor();
+    has(norm(await note.innerText()), "Re-check to refresh it", "stale hint");
+    await card(page).getByRole("button", { name: "Re-check" }).click();
+    await card(page).getByText("may be out of date").waitFor({ state: "detached" });
+    await until(() => Number(sql(`select score from job_analysis where application_id='${id}'`)) > oldScore, "a higher score");
+    eq(sql(`select (select count(*) from job_analysis where application_id='${id}')`), "1", "one analysis row per application");
+    eq(usage(emailA), "0", "usage");
+    has(norm(await card(page).locator("h3", { hasText: /^Covered/ }).locator("xpath=..").innerText()), "Kubernetes", "now covered");
+  });
+  await step("a posting naming fewer than 3 technologies: the 'Not enough technical requirements' error with the count, no score, nothing stored", async () => {
+    // Catches: scoring a posting from one or two keywords (a misleading 100% or 0%).
+    await openApp(page, "DataEntry");
+    await card(page).getByRole("button", { name: "Check fit" }).click();
+    const alert = card(page).getByRole("alert").filter({ hasText: "Not enough technical requirements in this posting to score it (found 0)" });
+    await alert.waitFor();
+    has(norm(await alert.innerText()), "Keyword matching only recognises named technologies.", "explanation");
+    eq(await card(page).getByText(/\d+%/).count(), 0, "no score");
+    const id = appId("DataEntry", emailA);
+    eq(sql(`select count(*) from job_analysis where application_id='${id}'`), "0", "nothing stored");
+    eq(sql(`select coalesce(fit_score::text,'none') from application where id='${id}'`), "none", "fit_score untouched");
+    await openApp(page, "OneTech");
+    await card(page).getByRole("button", { name: "Check fit" }).click();
+    await card(page).getByRole("alert").filter({ hasText: "(found 1)" }).waitFor();
+    eq(sql(`select count(*) from job_analysis where application_id='${appId("OneTech", emailA)}'`), "0", "nothing stored");
+    eq(usage(emailA), "0", "usage");
+  });
+  await step("a too-short posting is still refused", async () => {
+    await openApp(page, "Short");
+    await card(page).getByRole("button", { name: "Check fit" }).click();
+    await card(page).getByRole("alert").first().waitFor();
+    eq(sql(`select count(*) from job_analysis where application_id='${appId("Short", emailA)}'`), "0", "nothing stored");
+  });
+  await step("double-clicking Check fit makes one analysis row and no usage", async () => {
+    // Catches: a race that stores two rows for one application.
+    await logApp(page, { company: "Twice", posting: KW_POSTING });
+    await openApp(page, "Twice");
+    await card(page).getByRole("button", { name: "Check fit" }).dblclick();
+    await card(page).getByText(/\d+%/).first().waitFor();
+    eq(sql(`select count(*) from job_analysis where application_id='${appId("Twice", emailA)}'`), "1", "rows");
+    eq(usage(emailA), "0", "usage");
+  });
+  await step("the Skills Gap page counts a missing technology from a keyword analysis", async () => {
+    // Catches: keyword analyses not feeding /skills.
+    await page.goto(`${BASE}/skills`);
+    await page.getByRole("table").waitFor();
+    const t = norm(await page.locator("main, body").first().innerText());
+    has(t, "RabbitMQ", "missing technology on /skills");
+    has(t, "Based on 2 analysed applications", "count");
+  });
+
+  console.log("== Isolation (keywords)");
+  const ctxB = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const pageB = await ctxB.newPage();
+  watch(pageB, "B");
+  await step("user B, with an empty profile, is told to add entries; no usage, nothing stored", async () => {
+    await register(pageB, "Bob", emailB);
+    await logApp(pageB, { company: "Bobco", posting: KW_POSTING });
+    await openApp(pageB, "Bobco");
+    await card(pageB).getByRole("button", { name: "Check fit" }).click();
+    await card(pageB).getByRole("alert").filter({ hasText: "Add some entries to your profile" }).waitFor();
+    eq(usage(emailB), "0", "usage");
+    eq(sql(`select count(*) from job_analysis where application_id='${appId("Bobco", emailB)}'`), "0", "analysis");
+  });
+  await step("B replaying A's check request is refused: A's analysis and B's data are untouched", async () => {
+    const before = sql(`select score||'|'||created_at::text from job_analysis where application_id='${appId("Acme", emailA)}'`);
+    const res = await replay(ctxB, checkReq);
+    has(await res.text(), "Application not found", "response");
+    eq(sql(`select score||'|'||created_at::text from job_analysis where application_id='${appId("Acme", emailA)}'`), before, "A's analysis");
+    eq(sql(`select count(*) from job_analysis j join application a on a.id=j.application_id where a.user_id='${userId(emailB)}'`), "0", "B analyses");
+  });
+  await step("an anonymous replay changes nothing", async () => {
+    const anon = await browser.newContext();
+    const before = sql(`select count(*) from job_analysis`);
+    await replay(anon, checkReq);
+    eq(sql(`select count(*) from job_analysis`), before, "analyses"); await anon.close();
+  });
+  await step("B cannot open A's application page and sees none of its analysis", async () => {
+    await pageB.goto(`${BASE}/tracker/${appId("Acme", emailA)}`);
+    await pageB.getByText(/could not be found|404/i).first().waitFor();
+    const html = await pageB.content();
+    for (const n of ["Kubernetes", "Fit analysis", "Keyword match", "RabbitMQ"]) if (html.includes(n)) throw new Error("leaked " + n);
+  });
+  await step("B's own export holds none of A's application or analysis", async () => {
+    const res = await ctxB.request.get(`${BASE}/api/export`);
+    const txt = await res.text();
+    eq(res.status(), 200, "export status");
+    for (const n of ["Ada Lovelace", "keywords-v1", "Kubernetes Must", "DataEntry"]) if (txt.includes(n)) throw new Error("export leaks " + n);
+    has(txt, "Bobco", "B's own application");
+  });
+  await ctxB.close();
+
+  console.log("== Look and feel");
+  await step("dark mode and a phone screen", async () => {
+    const dark = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark", storageState: await ctxA.storageState() });
+    const p = await dark.newPage(); watch(p, "dark");
+    await openApp(p, "Acme");
+    await card(p).getByText(/\d+%/).first().waitFor();
+    await p.screenshot({ path: join(SHOTS, "a06-keywords-dark.png"), fullPage: true });
+    await dark.close();
+    const m = await browser.newContext({ viewport: { width: 390, height: 800 }, storageState: await ctxA.storageState() });
+    const mp = await m.newPage(); watch(mp, "mobile");
+    await openApp(mp, "Acme");
+    await card(mp).getByText(/\d+%/).first().waitFor();
+    const overflow = await mp.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (overflow > 1) throw new Error(`page overflows by ${overflow}px`);
+    await m.close();
   });
 } else {
   console.log("== Fit analysis (fixture analyser, limit 3 per month)");

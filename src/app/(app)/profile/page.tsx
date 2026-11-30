@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getProfile, listProfileItems } from "@/lib/profile";
 import Link from "next/link";
+import { PageContainer, PageHeader } from "@/components/page-container";
 import { getGithubLinkState } from "@/lib/github-server";
 import { getSession } from "@/lib/session";
 import { ITEM_TYPES, type ItemView } from "@/lib/profile-items";
@@ -26,14 +27,17 @@ export default async function ProfilePage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-10">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Profile</h1>
-        <p className="mt-2 max-w-prose text-sm text-muted-foreground">
-          This is the single source of truth. Every tailored CV is built only from
-          the entries below: Patheo can pick, order and reword them for a job, but
-          it never adds anything that isn&apos;t here.
-        </p>
+    <PageContainer width="narrow" className="space-y-8">
+      <PageHeader
+        title="Profile"
+        description={
+          <>
+            This is the single source of truth. Every tailored CV is built only from
+            the entries below: Patheo can pick, order and reword them for a job, but
+            it never adds anything that isn&apos;t here.
+          </>
+        }
+      >
         {(github.available || github.linked) && (
           <p className="mt-2 text-sm">
             <Link href="/profile/github" className="underline underline-offset-2">
@@ -41,7 +45,7 @@ export default async function ProfilePage() {
             </Link>
           </p>
         )}
-      </header>
+      </PageHeader>
 
       <section
         aria-labelledby="section-basics"
@@ -68,6 +72,6 @@ export default async function ProfilePage() {
       {ITEM_TYPES.map((type) => (
         <ItemSection key={type} type={type} items={byType.get(type) ?? []} />
       ))}
-    </div>
+    </PageContainer>
   );
 }

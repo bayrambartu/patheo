@@ -1,5 +1,6 @@
 // Real-browser end-to-end test of the Skills Gap page (plan-v1 B1/F1). Default server (no fixture):
-// analyses are seeded by SQL, like analysis.mjs "off" does.
+// analyses are seeded by SQL with the model the default server runs ("keywords-v1"): a row from another
+// analyser counts as out of date there, which would trip the "no stale notice at baseline" check.
 //   node tests/e2e/skills.mjs
 import { createHash } from "node:crypto";
 import { execSync } from "node:child_process";
@@ -94,7 +95,7 @@ const hashFor = (posting, id, type, title) =>
 const req = (text, importance, match) => ({ text, importance, match, profileItemIds: [] });
 const addApp = (uid, company, posting, reqs, itemId, title) => {
   const id = sql(`insert into application (user_id,company,role,posting_text) values ('${uid}','${company}','Backend Engineer','${posting}') returning id`).split("\n")[0];
-  sql(`insert into job_analysis (application_id,requirements,score,model,inputs_hash) values ('${id}','${JSON.stringify(reqs)}','40','fixture','${hashFor(posting, itemId, "skill", title)}')`);
+  sql(`insert into job_analysis (application_id,requirements,score,model,inputs_hash) values ('${id}','${JSON.stringify(reqs)}','40','keywords-v1','${hashFor(posting, itemId, "skill", title)}')`);
   return id;
 };
 const skills = (p) => p.goto(`${BASE}/skills`);

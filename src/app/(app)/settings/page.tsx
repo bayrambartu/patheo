@@ -5,7 +5,10 @@ import { getGithubPageData } from "@/lib/github-server";
 import { redirect } from "next/navigation";
 import { getAccountSummary } from "@/lib/account-server";
 import { getSession } from "@/lib/session";
-import { formatDayFull, timestampToDay } from "@/lib/tracker";
+import { dayIn } from "@/lib/time-zone";
+import { getUserTimeZone } from "@/lib/time-zone-server";
+import { formatDayFull } from "@/lib/tracker";
+import { PageContainer, PageHeader } from "@/components/page-container";
 import { buttonVariants } from "@/components/ui/button";
 import { ChangePasswordForm } from "./_components/change-password-form";
 import { GithubLinkNotice } from "./_components/github-link-notice";
@@ -23,10 +26,11 @@ export default async function SettingsPage() {
   if (!summary) redirect("/login");
 
   const github = await getGithubPageData(userId);
+  const timeZone = await getUserTimeZone();
 
   return (
-    <div className="max-w-xl">
-      <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+    <PageContainer width="narrow" className="">
+      <PageHeader title="Settings" description="Your account, your data and connected services." />
 
       <section
         aria-labelledby="account-title"
@@ -98,7 +102,7 @@ export default async function SettingsPage() {
               </p>
               <p className="text-sm text-zinc-500">
                 Last fetched:{" "}
-                {github.fetchedAt ? formatDayFull(timestampToDay(github.fetchedAt)) : "never"}
+                {github.fetchedAt ? formatDayFull(dayIn(timeZone, github.fetchedAt)) : "never"}
               </p>
               <RefreshGithub />
               <p className="text-sm">
@@ -165,6 +169,6 @@ export default async function SettingsPage() {
         </p>
         <DeleteAccount email={summary.email} name={summary.name} hasPassword={summary.hasPassword} />
       </section>
-    </div>
+    </PageContainer>
   );
 }

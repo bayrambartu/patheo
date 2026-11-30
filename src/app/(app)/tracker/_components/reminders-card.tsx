@@ -1,5 +1,5 @@
 import { reminderStatus, sortReminders, type ReminderView } from "@/lib/reminders";
-import { formatDayFull, todayUtc } from "@/lib/tracker";
+import { formatDayFull } from "@/lib/tracker";
 import { deleteReminderAction, setReminderDoneAction } from "../actions";
 import { ReminderButton } from "./reminder-button";
 import { ReminderLive } from "./reminder-live";
@@ -10,11 +10,13 @@ import { ReminderStatusBadge } from "./reminder-status";
 export function RemindersCard({
   applicationId,
   reminders,
+  today,
 }: {
   applicationId: string;
   reminders: ReminderView[];
+  /** The viewer's day, "YYYY-MM-DD". */
+  today: string;
 }) {
-  const today = todayUtc();
   const defaultDay = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
   const sorted = sortReminders(reminders, today);
 

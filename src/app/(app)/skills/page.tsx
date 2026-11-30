@@ -1,3 +1,4 @@
+import { PageContainer, PageHeader } from "@/components/page-container";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSkillsGapData } from "@/lib/skills-gap-server";
@@ -14,14 +15,11 @@ export default async function SkillsPage() {
   const { gaps, analysedCount, staleCount } = await getSkillsGapData(session.user.id);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Skills Gap</h1>
-        <p className="mt-1 max-w-prose text-sm text-muted-foreground">
-          The requirements your profile misses or only partly meets, most wanted first. Computed
-          from your analysed applications; it never invents requirements.
-        </p>
-      </header>
+    <PageContainer width="wide">
+      <PageHeader
+        title="Skills Gap"
+        description="The requirements your profile misses or only partly meets, most wanted first. Computed from your analysed applications; it never invents requirements."
+      />
 
       {analysedCount === 0 ? (
         <section className="rounded-xl border border-dashed p-10 text-center">
@@ -82,6 +80,6 @@ export default async function SkillsPage() {
           )}
         </>
       )}
-    </div>
+    </PageContainer>
   );
 }

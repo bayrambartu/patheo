@@ -2,11 +2,14 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
+import { PageContainer, PageHeader } from "@/components/page-container";
 import { Badge } from "@/components/ui/badge";
 import { getCvPageData } from "@/lib/cv-server";
 import { LOCALES, LOCALE_LABELS } from "@/lib/profile-items";
 import { getSession } from "@/lib/session";
-import { formatDayFull, timestampToDay } from "@/lib/tracker";
+import { dayIn } from "@/lib/time-zone";
+import { getUserTimeZone } from "@/lib/time-zone-server";
+import { formatDayFull } from "@/lib/tracker";
 import { CreateCv } from "./_components/create-cv";
 import { CvEditor } from "./_components/cv-editor";
 import { CvPreview } from "./_components/cv-preview";
@@ -33,10 +36,11 @@ export default async function CvPage({
     typeof requested === "string" ? requested : undefined,
   );
   if (!data) notFound();
+  const timeZone = await getUserTimeZone();
   const { application, locale, cv, versions, stale, hasAnalysis, rewordAvailable, profileEmpty, unsupportedChars } = data;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <PageContainer width="wide">
       <Link
         href={`/tracker/${application.id}`}
         className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
@@ -45,13 +49,10 @@ export default async function CvPage({
         {application.company}
       </Link>
 
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight">Tailored CV</h1>
-          <p className="mt-1 text-muted-foreground">
-            {application.role} at {application.company}
-          </p>
-        </div>
+      <PageHeader
+        title="Tailored CV"
+        description={`${application.role} at ${application.company}`}
+        actions={
         <nav aria-label="CV language" className="flex flex-wrap gap-2">
           {LOCALES.map((l) => {
             const v = versions.find((x) => x.locale === l);
@@ -73,7 +74,8 @@ export default async function CvPage({
             );
           })}
         </nav>
-      </header>
+        }
+      />
 
       {!cv ? (
         <section
@@ -123,7 +125,7 @@ export default async function CvPage({
                   <Badge variant="outline">Draft, not approved yet</Badge>
                 ) : (
                   <Badge variant="secondary">
-                    Approved on {cv.approvedAt ? formatDayFull(timestampToDay(cv.approvedAt)) : "—"}
+                    Approved on {cv.approvedAt ? formatDayFull(dayIn(timeZone, cv.approvedAt)) : "—"}
                   </Badge>
                 )}
               </div>
@@ -141,6 +143,6 @@ export default async function CvPage({
           </div>
         </>
       )}
-    </div>
+    </PageContainer>
   );
 }

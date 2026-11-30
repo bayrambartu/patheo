@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
+import { PageContainer, PageHeader } from "@/components/page-container";
 import { getTrackerData } from "@/lib/applications";
 import { listDueReminders } from "@/lib/reminders-server";
 import { getSession } from "@/lib/session";
+import { getUserTimeZone, getUserToday } from "@/lib/time-zone-server";
 import {
   FILTER_KEYS,
   computeMetrics,
@@ -27,14 +29,15 @@ export default async function TrackerPage({ searchParams }: PageProps<"/tracker"
   const filter = parseFilter(first(params.status));
   const q = (first(params.q) ?? "").trim().slice(0, 100);
 
+  const [today, timeZone] = await Promise.all([getUserToday(), getUserTimeZone()]);
   const [{ apps, events }, dueReminders] = await Promise.all([
     getTrackerData(session.user.id),
-    listDueReminders(session.user.id),
+    listDueReminders(session.user.id, today),
   ]);
 
   // Metrics and tab counts always describe everything; only the list is filtered.
   const metrics = computeMetrics(apps, events);
-  const weeks = weeklyApplications(apps);
+  const weeks = weeklyApplications(apps, today);
   const counts = Object.fromEntries(
     FILTER_KEYS.map((k) => [k, apps.filter((a) => matchesFilter(a, k)).length]),
   ) as Record<FilterKey, number>;
@@ -47,18 +50,14 @@ export default async function TrackerPage({ searchParams }: PageProps<"/tracker"
   );
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Job Tracker</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Every application, its status and what the company said.
-          </p>
-        </div>
-        <ApplicationDialog />
-      </header>
+    <PageContainer width="wide">
+      <PageHeader
+        title="Job Tracker"
+        description="Every application, its status and what the company said."
+        actions={<ApplicationDialog />}
+      />
 
-      <DueReminders reminders={dueReminders} />
+      <DueReminders reminders={dueReminders} today={today} />
 
       {apps.length === 0 ? (
         <section className="rounded-xl border border-dashed p-10 text-center">
@@ -80,13 +79,13 @@ export default async function TrackerPage({ searchParams }: PageProps<"/tracker"
               {q ? ` “${q}”` : " this filter"}.
             </p>
           ) : (
-            <ApplicationsTable apps={visible} />
+            <ApplicationsTable apps={visible} timeZone={timeZone} />
           )}
           <p className="text-xs text-muted-foreground">
             Showing {visible.length} of {apps.length}
           </p>
         </>
       )}
-    </div>
+    </PageContainer>
   );
 }

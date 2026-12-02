@@ -39,10 +39,26 @@ function DialogOverlay({
   )
 }
 
+const TABBABLE =
+  'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex], [contenteditable="true"]'
+
+/** Tabbable elements inside the popup, in DOM order (no focus guards, no hidden or disabled ones). */
+function tabbablesIn(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(TABBABLE)).filter(
+    (el) =>
+      el.tabIndex >= 0 &&
+      !el.matches(":disabled") &&
+      !el.hasAttribute("data-base-ui-focus-guard") &&
+      !el.closest("[hidden], [inert]") &&
+      el.getClientRects().length > 0
+  )
+}
+
 function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onKeyDown,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
@@ -57,6 +73,32 @@ function DialogContent({
           className
         )}
         {...props}
+        onKeyDown={(event) => {
+          onKeyDown?.(event)
+          if (event.defaultPrevented || event.key !== "Tab") return
+          // Base UI's focus guards pull focus back one frame late, so a fast Tab
+          // can leave the dialog for a moment. Wrap here, in the same event.
+          const root = event.currentTarget
+          // A Tab inside a portaled child (a menu or popover opened from the
+          // dialog) bubbles here through React; leave that one to its owner.
+          if (!root.contains(document.activeElement)) return
+          const items = tabbablesIn(root)
+          if (items.length === 0) {
+            event.preventDefault()
+            root.focus()
+            return
+          }
+          const first = items[0]
+          const last = items[items.length - 1]
+          const active = document.activeElement
+          if (event.shiftKey && (active === first || active === root)) {
+            event.preventDefault()
+            last.focus()
+          } else if (!event.shiftKey && active === last) {
+            event.preventDefault()
+            first.focus()
+          }
+        }}
       >
         {children}
         {showCloseButton && (

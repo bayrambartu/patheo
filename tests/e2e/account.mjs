@@ -323,7 +323,7 @@ await step("no browser errors on the settings pages", async () => {
 
 console.log("== Sign-in limits");
 const LIMITED = /Too many sign-in attempts\. Try again in \d+ minutes?\./;
-const shape = (m) => m.replace(/\d+/g, "N");
+const shape = (m) => m.replace(/\d+ minutes?/g, "N minutes").replace(/\d+/g, "N"); // "1 minute" and "5 minutes" are the same message
 const attempt = async (page, mail, pw) => {
   await login(page, mail, pw);
   const msg = page.getByText(/Invalid email or password\.|Too many sign-in attempts\./).first();

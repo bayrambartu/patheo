@@ -69,7 +69,8 @@ v1 ships with every key-free feature working: the Job Tracker, profile, fit anal
 7. ~~Imported project dates say "Present"~~: **the user decided to keep it** (2026-11-30).
 8. **Key-free fit by keyword matching** (user decision, 2026-11-30): the "no key means analysis is off" rule is replaced. Without a key, a keyword analyser finds well-known technologies in the posting and looks for them in the profile; the result is labelled "Keyword match", costs no AI usage, and a posting with fewer than 3 recognised technologies is not scored.
 9. **Outline buttons are faint in the light theme** (e.g. "Download my data (JSON)" on Settings reads as plain text). Pre-existing; check `--border` contrast for the outline variant.
-10. Done in the polish wave: items 1, 4, 5, 6, 8. Open: 2 (password reset, needs an email provider decision), 3 (duplicate-entry warning, task P-D), 9.
+10. Done in the polish wave: items 1, 4, 5, 6, 8. Open: 2 (password reset: the user is researching free email services), 11 (dialog focus trap). Done after: 3 (duplicate-entry warning), 9 (outline buttons).
+11. **Dialogs don't trap focus** (found 2026-12-02 while testing the duplicate warning; pre-existing, app-wide). After opening any dialog, focus stays on the trigger and Tab walks the page behind; after the last element Tab reaches Base UI's focus guard and drops to `<body>`. Check how `@base-ui/react` 1.9 Dialog expects `modal` / `initialFocus` / the Popup to be set up, fix it in `src/components/ui/dialog.tsx`, and add a browser check that Tab cycles inside a dialog.
 
 ### Polish wave tasks
 Contracts written by the orchestrator: `src/lib/time-zone.ts`, `src/lib/time-zone-server.ts`, `src/lib/keyword-analyzer.ts` (stubs), `JobAnalyzer.paid` in `src/lib/analysis.ts`.

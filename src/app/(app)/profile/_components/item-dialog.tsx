@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -25,7 +25,7 @@ import {
   type ItemView,
 } from "@/lib/profile-items";
 import { deleteItemAction, saveItemAction } from "../actions";
-import { ErrorMessage, FormField, SubmitButton } from "./form-bits";
+import { ErrorMessage, FormField } from "./form-bits";
 
 type Props = {
   type: ItemType;
@@ -79,7 +79,54 @@ function ItemForm({
   onDone: () => void;
 }) {
   const meta = ITEM_META[type];
-  const [state, action] = useActionState(saveItemAction, undefined);
+  const [state, formAction, savePending] = useActionState(saveItemAction, undefined);
+  const [deletePending, startDelete] = useTransition();
+  const pending = savePending || deletePending;
+  const formRef = useRef<HTMLFormElement>(null);
+  // The duplicate warning is dropped as soon as the user edits anything, so a
+  // later Enter can never confirm a duplicate they did not see.
+  const [edits, setEdits] = useState(0);
+  const editsRef = useRef(0);
+  // How many edits had been made when the latest save was sent. The warning
+  // shows only while nothing changed since then: an edit made while the save
+  // was pending or after the warning appeared hides it, so "Add anyway" can
+  // only ever confirm exactly what was checked and is still on screen.
+  const [sentEdits, setSentEdits] = useState(0);
+  // Exactly what was sent for the latest save request.
+  const lastSent = useRef<FormData | null>(null);
+  const [, startSave] = useTransition();
+
+  // Submitting through onSubmit (not the `action` prop) keeps React from
+  // resetting the form: typed values and focus stay where they are.
+  function submit(extra?: Record<string, string>) {
+    const form = formRef.current;
+    if (!form || pending) return;
+    const fd = new FormData();
+    // "Add anyway" resends the copy the warning is about, not what is typed now.
+    (extra && lastSent.current ? lastSent.current : new FormData(form)).forEach((v, k) =>
+      fd.append(k, v),
+    );
+    for (const [k, v] of Object.entries(extra ?? {})) fd.set(k, v);
+    if (!extra) {
+      lastSent.current = new FormData();
+      fd.forEach((v, k) => lastSent.current?.append(k, v));
+    }
+    setSentEdits(editsRef.current);
+    startSave(() => formAction(fd));
+  }
+  function edited() {
+    editsRef.current += 1;
+    setEdits(editsRef.current);
+  }
+  function remove() {
+    const form = formRef.current;
+    if (!form || pending) return;
+    const fd = new FormData(form);
+    startDelete(async () => {
+      await deleteItemAction(fd);
+      onDone();
+    });
+  }
   const [isCurrent, setIsCurrent] = useState(item?.isCurrent ?? false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -87,10 +134,25 @@ function ItemForm({
     if (state?.ok) onDone();
   }, [state, onDone]);
 
+  // Move keyboard focus to the warning's main action when it appears.
+  const anywayRef = useRef<HTMLButtonElement>(null);
+  const duplicate = edits === sentEdits ? state?.duplicate : undefined;
+  useEffect(() => {
+    if (duplicate) anywayRef.current?.focus();
+  }, [duplicate]);
+
   const month = (d: string | null | undefined) => (d ? d.slice(0, 7) : "");
 
   return (
-    <form action={action} className="space-y-4">
+    <form
+      ref={formRef}
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+      onInput={edited}
+      className="space-y-4"
+    >
       <input type="hidden" name="type" value={type} />
       {item && <input type="hidden" name="id" value={item.id} />}
 
@@ -237,17 +299,38 @@ function ItemForm({
 
       <ErrorMessage message={state?.error} />
 
+      {duplicate && (
+        <div
+          role="status"
+          className="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-3 text-sm text-amber-900 dark:text-amber-200"
+        >
+          <p id="duplicate-msg">
+            You already have &ldquo;{duplicate.title}&rdquo; in {duplicate.typeLabel}.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              ref={anywayRef}
+              type="button"
+              size="sm"
+              aria-disabled={pending || undefined}
+              aria-describedby="duplicate-msg"
+              onClick={() => submit({ allowDuplicate: "1" })}
+            >
+              {item ? "Save anyway" : "Add anyway"}
+            </Button>
+            <Button type="button" variant="outline" size="sm" aria-disabled={pending || undefined} onClick={() => !pending && onDone()}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+
       <DialogFooter className="items-center sm:justify-between">
         {item ? (
           confirmDelete ? (
             <div className="flex items-center gap-2">
-              <Button
-                type="submit"
-                variant="destructive"
-                formAction={deleteItemAction}
-                formNoValidate
-              >
-                Yes, delete
+              <Button type="button" variant="destructive" aria-disabled={pending || undefined} onClick={remove}>
+                {deletePending ? "Deleting…" : "Yes, delete"}
               </Button>
               <Button type="button" variant="ghost" onClick={() => setConfirmDelete(false)}>
                 Keep
@@ -261,7 +344,9 @@ function ItemForm({
         ) : (
           <span />
         )}
-        <SubmitButton>{item ? "Save changes" : "Add"}</SubmitButton>
+        <Button type="submit" aria-disabled={pending || undefined}>
+          {savePending ? "Saving…" : item ? "Save changes" : "Add"}
+        </Button>
       </DialogFooter>
     </form>
   );

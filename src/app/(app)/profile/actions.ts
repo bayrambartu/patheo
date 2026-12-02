@@ -6,14 +6,24 @@ import { z } from "zod";
 import { db } from "@/db";
 import { profileItems, profiles } from "@/db/schema";
 import {
+  ITEM_META,
   LOCALES,
   MAX_ITEMS_PER_USER,
   SENIORITIES,
+  duplicateCheckNeeded,
+  findDuplicateItem,
   parseItemForm,
 } from "@/lib/profile-items";
 import { requireUserId } from "@/lib/session";
 
-export type SaveState = { ok?: boolean; error?: string } | undefined;
+export type SaveState =
+  | {
+      ok?: boolean;
+      error?: string;
+      /** Set when the entry repeats an existing one and nothing was saved; resubmit with allowDuplicate=1 to save anyway. */
+      duplicate?: { title: string; typeLabel: string };
+    }
+  | undefined;
 
 const basicsSchema = z.object({
   targetRole: z.string().trim().max(100, "Target role is too long (max 100)."),
@@ -143,6 +153,22 @@ export async function saveItemAction(
   const parsed = parseItemForm(formData);
   if (!parsed.ok) return { error: parsed.error };
   const data = parsed.data;
+
+  // A repeat of an existing entry is only saved when the user confirms it.
+  // An edit is only checked when its title or organisation changed.
+  if (formData.get("allowDuplicate") !== "1" && duplicateCheckNeeded(existing, data)) {
+    const sameType = await db
+      .select({
+        id: profileItems.id,
+        type: profileItems.type,
+        title: profileItems.title,
+        organization: profileItems.organization,
+      })
+      .from(profileItems)
+      .where(and(eq(profileItems.userId, userId), eq(profileItems.type, data.type)));
+    const dup = findDuplicateItem(data, sameType, existing?.id);
+    if (dup) return { duplicate: { title: dup.title, typeLabel: ITEM_META[data.type].label } };
+  }
 
   if (existing) {
     // Cached translations describe the old wording, so they are dropped when

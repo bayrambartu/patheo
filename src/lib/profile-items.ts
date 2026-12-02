@@ -3,6 +3,8 @@
  * which fields each kind of item shows). No server-only imports here.
  */
 
+import { foldCase } from "./analysis";
+
 export const ITEM_TYPES = [
   "experience",
   "internship",
@@ -320,4 +322,56 @@ export function formatDateRange(item: Pick<ItemView, "startDate" | "endDate" | "
   if (item.isCurrent) return `${start} – Present`;
   const end = formatMonth(item.endDate);
   return end ? `${start} – ${end}` : start;
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Duplicate detection                                                       */
+/* -------------------------------------------------------------------------- */
+
+/** Case/Turkish-folded, trimmed, whitespace collapsed. */
+function foldKey(text: string | null): string {
+  return foldCase(text ?? "").trim().replace(/\s+/g, " ");
+}
+
+/** The part of an entry that makes it "the same entry": folded title, plus organisation unless skill/language. */
+function identityKey(e: { type: ItemType; title: string; organization: string | null }): string {
+  const titleOnly = e.type === "skill" || e.type === "language";
+  return `${foldKey(e.title)}\u0000${titleOnly ? "" : foldKey(e.organization)}`;
+}
+
+/**
+ * Should saving run the duplicate check? Always for a new entry. For an edit
+ * only when the folded title (or, except for skill and language, the folded
+ * organisation) changed, so editing a level or description of an entry that
+ * already has a twin never warns.
+ */
+export function duplicateCheckNeeded(
+  stored: { type: ItemType; title: string; organization: string | null } | undefined,
+  candidate: { type: ItemType; title: string; organization: string | null },
+): boolean {
+  if (!stored) return true;
+  return stored.type !== candidate.type || identityKey(stored) !== identityKey(candidate);
+}
+
+/**
+ * An existing entry that the candidate would repeat, or null. Same type and
+ * same folded title; for every type except skill and language the organisation
+ * must match too (both empty counts as equal), so the same job title at two
+ * companies is not a duplicate. `excludeId` skips the entry being edited.
+ */
+export function findDuplicateItem(
+  candidate: { type: ItemType; title: string; organization: string | null },
+  existing: { id: string; type: ItemType; title: string; organization: string | null }[],
+  excludeId?: string,
+): { id: string; title: string } | null {
+  const title = foldKey(candidate.title);
+  const titleOnly = candidate.type === "skill" || candidate.type === "language";
+  const org = foldKey(candidate.organization);
+  for (const e of existing) {
+    if (e.id === excludeId || e.type !== candidate.type) continue;
+    if (foldKey(e.title) !== title) continue;
+    if (!titleOnly && foldKey(e.organization) !== org) continue;
+    return { id: e.id, title: e.title };
+  }
+  return null;
 }

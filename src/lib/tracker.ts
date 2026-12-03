@@ -156,10 +156,15 @@ export function computeMetrics(
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Weekly applications (Monday-based weeks, in the user's day)               */
+/*  Applications per week / per day (in the user's day)                      */
 /* -------------------------------------------------------------------------- */
 
-export type WeekBucket = { start: string; count: number };
+/** `start` is the first day of the bucket, "YYYY-MM-DD". */
+export type CountBucket = { start: string; count: number };
+export type WeekBucket = CountBucket;
+export type DayBucket = CountBucket;
+export type ChartPeriod = "day" | "week";
+export const CHART_DAYS = 14;
 
 const DAY_MS = 86_400_000;
 
@@ -202,6 +207,51 @@ export function weeklyApplications(
     if (bucket) bucket.count++;
   }
   return buckets;
+}
+
+/**
+ * The last `days` calendar days, oldest first, `today` last. Counts the same
+ * applications as weeklyApplications, bucketed by their exact applied day;
+ * anything outside the window (older or after today) is ignored.
+ */
+export function dailyApplications(
+  apps: Pick<MetricApplication, "status" | "appliedAt">[],
+  today: string,
+  days = CHART_DAYS,
+): DayBucket[] {
+  const end = new Date(`${today}T00:00:00Z`).getTime();
+  const buckets: DayBucket[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    buckets.push({ start: new Date(end - i * DAY_MS).toISOString().slice(0, 10), count: 0 });
+  }
+  const byStart = new Map(buckets.map((b) => [b.start, b]));
+  for (const a of apps) {
+    if (!a.appliedAt || !isCountedApplication(a)) continue;
+    const bucket = byStart.get(a.appliedAt);
+    if (bucket) bucket.count++;
+  }
+  return buckets;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * Labels for the day chart's x-axis, one per bucket start ("YYYY-MM-DD"), null
+ * = no label. Every other bucket counting back from the last is labelled. A
+ * label is "Mon D" for the first labelled bucket and whenever the month changes
+ * from the previous labelled one, otherwise just the day number. Never a year.
+ */
+export function dayAxisLabels(starts: string[]): (string | null)[] {
+  const last = starts.length - 1;
+  let prevMonth: string | null = null;
+  return starts.map((start, i) => {
+    if ((last - i) % 2 !== 0) return null;
+    const month = start.slice(0, 7); // year + month, so a 13-month gap can't match
+    const day = Number(start.slice(8, 10));
+    const label = month === prevMonth ? String(day) : `${MONTHS[Number(start.slice(5, 7)) - 1]} ${day}`;
+    prevMonth = month;
+    return label;
+  });
 }
 
 /** A clean top-of-axis value with an integer midpoint (4, 6, 8, 10, 20, 40, ...). */

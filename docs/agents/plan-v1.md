@@ -71,6 +71,7 @@ v1 ships with every key-free feature working: the Job Tracker, profile, fit anal
 9. **Outline buttons are faint in the light theme** (e.g. "Download my data (JSON)" on Settings reads as plain text). Pre-existing; check `--border` contrast for the outline variant.
 10. Done in the polish wave: items 1, 4, 5, 6, 8. Open: 2 (password reset: the user is researching free email services), 11 (dialog focus trap). Done after: 3 (duplicate-entry warning), 9 (outline buttons).
 11. **Dialog focus could escape on fast Tabs** (found 2026-12-02). First diagnosis ("no focus trap at all") was wrong: at normal typing speed Base UI traps focus, but its guards pull focus back one animation frame late, so Tabs sent within one frame (Playwright, or a held-down Tab key) left the dialog for a moment. Fixed centrally with a same-event Tab/Shift+Tab wrap in `DialogContent` (`src/components/ui/dialog.tsx`).
+12. **Day / Week switch on the applications chart** (user decision, 2026-12-03). A new user's first days all land in one weekly column, so the chart says nothing early on. Weekly stays the default (last 8 weeks); a "Day / Week" switch shows the last 14 days. No automatic switching. Tasks: D1 backend `dailyApplications` + unit tests, D2 frontend switch, D3 QA tracker suite.
 
 ### Polish wave tasks
 Contracts written by the orchestrator: `src/lib/time-zone.ts`, `src/lib/time-zone-server.ts`, `src/lib/keyword-analyzer.ts` (stubs), `JobAnalyzer.paid` in `src/lib/analysis.ts`.

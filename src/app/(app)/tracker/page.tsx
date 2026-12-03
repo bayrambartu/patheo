@@ -9,6 +9,7 @@ import {
   computeMetrics,
   matchesFilter,
   parseFilter,
+  dailyApplications,
   weeklyApplications,
   type FilterKey,
 } from "@/lib/tracker";
@@ -38,6 +39,7 @@ export default async function TrackerPage({ searchParams }: PageProps<"/tracker"
   // Metrics and tab counts always describe everything; only the list is filtered.
   const metrics = computeMetrics(apps, events);
   const weeks = weeklyApplications(apps, today);
+  const days = dailyApplications(apps, today);
   const counts = Object.fromEntries(
     FILTER_KEYS.map((k) => [k, apps.filter((a) => matchesFilter(a, k)).length]),
   ) as Record<FilterKey, number>;
@@ -69,7 +71,7 @@ export default async function TrackerPage({ searchParams }: PageProps<"/tracker"
         </section>
       ) : (
         <>
-          <MetricsPanel metrics={metrics} weeks={weeks} />
+          <MetricsPanel metrics={metrics} weeks={weeks} days={days} />
 
           <Filters active={filter} q={q} counts={counts} />
 

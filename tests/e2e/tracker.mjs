@@ -203,7 +203,7 @@ await step("weekly: this week = 5, trend matches last week, table sums to 6", as
   eq(counts[0], "5", "newest week first in the table");
 });
 await step("weekly: hover and keyboard focus show a tooltip; bars <= 24px with 4px rounded caps", async () => {
-  const bars = weekly.getByRole("group").getByRole("button");
+  const bars = weekly.getByRole("group", { name: /^Applications per / }).getByRole("button");
   eq(await bars.count(), 8, "bars");
   await bars.last().hover();
   const tip = weekly.getByRole("status");
@@ -222,6 +222,137 @@ await step("weekly: hover and keyboard focus show a tooltip; bars <= 24px with 4
 await step("weekly: only the current week is labelled with a value", async () => {
   const labelled = await weekly.locator("button > span.font-semibold").allInnerTexts();
   eq(JSON.stringify(labelled), JSON.stringify(["5"]), "value labels (current week is also the peak)");
+});
+
+// ---- Day / Week switch ----
+const fullDay = (s) => new Date(s + "T00:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const plot = () => weekly.getByRole("group", { name: /^Applications per / });
+const dayBtn = () => weekly.getByRole("button", { name: "Day", exact: true });
+const weekBtn = () => weekly.getByRole("button", { name: "Week", exact: true });
+const pressed = async (b) => b.getAttribute("aria-pressed");
+const weekSnapshot = async () => ({ title: norm(await weekly.getByRole("heading").innerText()), sub: norm(await weekly.locator("p").first().innerText()), bars: await plot().getByRole("button").evaluateAll((e) => e.map((x) => x.getAttribute("aria-label"))) });
+let weekStart = null;
+console.log("== Day / Week switch");
+await step("default is Week: heading, pressed state, 8 bars", async () => {
+  weekStart = await weekSnapshot();
+  eq(weekStart.title, "Applications per week", "heading");
+  eq(await pressed(weekBtn()), "true", "Week pressed"); eq(await pressed(dayBtn()), "false", "Day not pressed");
+  eq(weekStart.bars.length, 8, "bars");
+  eq(await plot().getAttribute("aria-label"), "Applications per week, last 8 weeks", "plot label");
+  const order = await weekly.getByRole("group", { name: "Chart period" }).getByRole("button").allInnerTexts();
+  eq(order.join(","), "Day,Week", "switch order");
+});
+await step("Day view: heading, 14 bars, today is last with today's count, subtitle matches the data", async () => {
+  await dayBtn().click();
+  eq(norm(await weekly.getByRole("heading").innerText()), "Applications per day", "heading");
+  eq(await pressed(dayBtn()), "true", "Day pressed"); eq(await pressed(weekBtn()), "false", "Week not pressed");
+  eq(await plot().getAttribute("aria-label"), "Applications per day, last 14 days", "plot label");
+  const labels = await plot().getByRole("button").evaluateAll((e) => e.map((x) => x.getAttribute("aria-label")));
+  eq(labels.length, 14, "bars");
+  eq(labels[13], `${fullDay(todayLocal)}: 5 applications`, "today's bar");
+  eq(labels[12], `${fullDay(shift(todayLocal, -1))}: 0 applications`, "yesterday's bar");
+  eq(labels[3], `${fullDay(oldDay)}: 1 application`, "Old's bar (singular)");
+  has(norm(await weekly.innerText()), "Today 5 · +5 vs yesterday", "subtitle");
+});
+await step("Day table: 14 rows newest first, sums to the last 14 days (6)", async () => {
+  if (!(await weekly.locator("details").evaluate((d) => d.open))) await weekly.getByText("View as table").click();
+  eq(norm(await weekly.locator("thead th").first().innerText()), "Day", "header");
+  const rowsT = await weekly.locator("tbody tr").evaluateAll((r) => r.map((x) => [...x.children].map((c) => c.textContent.trim())));
+  eq(rowsT.length, 14, "rows");
+  eq(rowsT[0][0], fullDay(todayLocal), "newest first"); eq(rowsT[13][0], fullDay(shift(todayLocal, -13)), "oldest last");
+  eq(rowsT.reduce((a, r) => a + Number(r[1]), 0), 6, "sum");
+});
+await step("an application dated 20 days ago is in the week view but not in the day view", async () => {
+  const ancient = shift(todayLocal, -20);
+  await logApp(page, { company: "Ancient", status: "no_response", date: ancient });
+  try {
+    await page.goto(`${BASE}/tracker`);
+    await weekly.waitFor();
+    if (!(await weekly.locator("details").evaluate((d) => d.open))) await weekly.getByText("View as table").click();
+    const sum = async () => (await weekly.locator("tbody tr td:nth-child(2)").allInnerTexts()).map(Number).reduce((a, b) => a + b, 0);
+    eq(await sum(), 7, "week table sum (7 dated within 8 weeks; Delta is only saved)");
+    await dayBtn().click();
+    eq(await sum(), 6, "day table sum excludes the 20-day-old application");
+    await weekBtn().click();
+  } finally {
+    sql(`delete from application where company='Ancient' and user_id=(select id from "user" where email='${emailA}')`);
+    await page.goto(`${BASE}/tracker`);
+    await weekly.waitFor();
+  }
+});
+await step("Day view value labels: only today (also the peak)", async () => {
+  await dayBtn().click();
+  eq(JSON.stringify(await weekly.locator("button > span.font-semibold").allInnerTexts()), JSON.stringify(["5"]), "labels");
+});
+await step("Day view tooltip on hover and on focus: N · full date", async () => {
+  const bars = plot().getByRole("button");
+  await bars.last().hover();
+  eq(norm(await weekly.getByRole("status").innerText()), `5 · ${fullDay(todayLocal)}`, "hover tooltip");
+  await page.mouse.move(5, 5);
+  eq(await weekly.getByRole("status").count(), 0, "tooltip hides");
+  await bars.nth(3).focus();
+  eq(norm(await weekly.getByRole("status").innerText()), `1 · ${fullDay(oldDay)}`, "focus tooltip");
+  await bars.nth(3).blur();
+});
+await step("Day x-axis: 7 labels, today's present, none overlap at 360px", async () => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  try {
+    const boxes = await plot().locator("xpath=following-sibling::div[@aria-hidden]").locator("span.absolute").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { t: e.textContent.trim(), l: r.left, r: r.right }; }));
+    eq(boxes.length, 7, "labels");
+    if (!boxes.every((b) => b.t)) throw new Error("empty label");
+    eq(boxes[6].t.includes(String(Number(todayLocal.slice(8))) ), true, `today's label "${boxes[6].t}" has today's day number`);
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      if (boxes[i].l < boxes[j].r && boxes[j].l < boxes[i].r) throw new Error(`labels overlap: "${boxes[i].t}" and "${boxes[j].t}"`);
+    }
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    if (overflow > 0) throw new Error(`horizontal overflow ${overflow}px`);
+  } finally { await page.setViewportSize({ width: 1280, height: 900 }); }
+});
+await step("tooltips stay inside the card at 360px for every bar, in Day and Week view", async () => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  try {
+    for (const [name, btn, n] of [["Day", dayBtn, 14], ["Week", weekBtn, 8]]) {
+      await btn().click();
+      const bars = plot().getByRole("button");
+      eq(await bars.count(), n, `${name} bars`);
+      for (let i = 0; i < n; i++) {
+        await bars.nth(i).focus();
+        const tip = weekly.getByRole("status");
+        await tip.waitFor();
+        const m = await page.evaluate(() => {
+          const t = document.querySelector('section[aria-labelledby="weekly-title"] [role=status]').getBoundingClientRect();
+          const c = document.querySelector('section[aria-labelledby="weekly-title"]').getBoundingClientRect();
+          return { tl: t.left, tr: t.right, cl: c.left, cr: c.right, over: document.documentElement.scrollWidth - window.innerWidth };
+        });
+        if (m.tl < m.cl - 0.5 || m.tr > m.cr + 0.5) throw new Error(`${name} bar ${i}: tooltip [${m.tl.toFixed(0)},${m.tr.toFixed(0)}] outside card [${m.cl.toFixed(0)},${m.cr.toFixed(0)}]`);
+        if (m.over > 0) throw new Error(`${name} bar ${i}: page overflows by ${m.over}px`);
+      }
+      await page.evaluate(() => document.activeElement?.blur());
+    }
+  } finally { await page.setViewportSize({ width: 1280, height: 900 }); await weekBtn().click(); }
+});
+await step("keyboard: Tab reaches the switch, Space and Enter switch views, focus ring visible", async () => {
+  await weekBtn().click();
+  await dayBtn().focus();
+  await page.keyboard.press("Tab");
+  eq(await weekBtn().evaluate((b) => document.activeElement === b), true, "Tab moves to Week");
+  const ring = await weekBtn().evaluate((b) => { const cs = getComputedStyle(b); return { s: cs.boxShadow, o: cs.outlineStyle }; });
+  if (ring.s === "none" && ring.o === "none") throw new Error("no visible focus indicator on the switch");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Space");
+  eq(await pressed(dayBtn()), "true", "Space selects Day");
+  eq(norm(await weekly.getByRole("heading").innerText()), "Applications per day", "heading after Space");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  eq(await pressed(weekBtn()), "true", "Enter selects Week");
+  eq(norm(await weekly.getByRole("heading").innerText()), "Applications per week", "heading after Enter");
+});
+await step("switching back to Week restores the original view", async () => {
+  await dayBtn().click(); await weekBtn().click();
+  eq(JSON.stringify(await weekSnapshot()), JSON.stringify(weekStart), "week view identical to the start");
+  if (!(await weekly.locator("details").evaluate((d) => d.open))) await weekly.getByText("View as table").click();
+  eq(norm(await weekly.locator("thead th").first().innerText()), "Week starting", "table header");
+  eq(await weekly.locator("tbody tr").count(), 8, "rows");
 });
 
 console.log("== Filters and search");

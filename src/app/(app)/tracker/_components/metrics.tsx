@@ -1,5 +1,5 @@
-import type { Metrics, Rate, WeekBucket } from "@/lib/tracker";
-import { WeeklyChart } from "./weekly-chart";
+import type { DayBucket, Metrics, Rate, WeekBucket } from "@/lib/tracker";
+import { ApplicationsChart } from "./applications-chart";
 
 const pct = (r: Rate) =>
   r.pct === null ? "—" : `${Number.isInteger(r.pct) ? r.pct : r.pct.toFixed(1)}%`;
@@ -20,17 +20,13 @@ const ROWS = [
 export function MetricsPanel({
   metrics,
   weeks,
+  days,
 }: {
   metrics: Metrics;
   weeks: WeekBucket[];
+  days: DayBucket[];
 }) {
   const largest = Math.max(1, ...ROWS.map((r) => metrics.pipeline[r.key]));
-  const thisWeek = weeks[weeks.length - 1]?.count ?? 0;
-  const lastWeek = weeks[weeks.length - 2]?.count ?? 0;
-  const diff = thisWeek - lastWeek;
-  const trend =
-    diff === 0 ? "same as last week" : `${diff > 0 ? "+" : "−"}${Math.abs(diff)} vs last week`;
-
   return (
     <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
       <section
@@ -109,18 +105,7 @@ export function MetricsPanel({
         </details>
       </section>
 
-      <section
-        aria-labelledby="weekly-title"
-        className="rounded-xl border bg-card p-5 text-card-foreground"
-      >
-        <h2 id="weekly-title" className="font-semibold">
-          Applications per week
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          This week {thisWeek} · {trend}
-        </p>
-        <WeeklyChart weeks={weeks} />
-      </section>
+      <ApplicationsChart weeks={weeks} days={days} />
     </div>
   );
 }

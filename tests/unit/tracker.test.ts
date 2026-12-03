@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {
-  computeMetrics, weeklyApplications, mondayOf, niceAxisMax, matchesFilter, isValidDay,
+  computeMetrics, weeklyApplications, dailyApplications, dayAxisLabels, CHART_DAYS, mondayOf, niceAxisMax, matchesFilter, isValidDay,
   parseApplicationDetails, parseStatusChange, parseNote, formatDay, type MetricApplication, type MetricEvent,
 } from "../../src/lib/tracker";
 
@@ -75,6 +75,61 @@ t("the week follows the user's day: Mon Nov 30 counts in the last bucket when to
   assert.equal(mine[7].start, "2026-11-30"); assert.equal(mine[7].count, 1);
   const utc = weeklyApplications(apps, "2026-11-29"); // the old UTC-day behaviour at 23:45 UTC
   assert.equal(utc[7].start, "2026-11-23"); assert.equal(utc.reduce((a, b) => a + b.count, 0), 0);
+});
+t("dailyApplications: 14 consecutive days, oldest first, today last, exact-day counts", () => {
+  const d = dailyApplications([
+    A("1","applied","2026-11-29"),A("2","applied","2026-11-29"),A("3","applied","2026-11-16"),
+    A("4","saved","2026-11-29"),A("5","applied",null),
+    A("6","applied","2026-11-15"),  // one day before the window
+    A("7","applied","2026-11-30"),  // after today
+    A("8","withdrawn",null),
+  ], "2026-11-29");
+  assert.equal(CHART_DAYS, 14); assert.equal(d.length, 14);
+  assert.equal(d[13].start, "2026-11-29"); assert.equal(d[0].start, "2026-11-16");
+  for (let i = 1; i < d.length; i++) assert.equal(new Date(`${d[i].start}T00:00:00Z`).getTime() - new Date(`${d[i - 1].start}T00:00:00Z`).getTime(), 86_400_000);
+  assert.equal(d[13].count, 2); assert.equal(d[0].count, 1);
+  assert.equal(d.reduce((a, b) => a + b.count, 0), 3); // saved, undated, too old, future left out
+});
+t("dailyApplications counts what weeklyApplications counts", () => {
+  const apps = [A("1","applied","2026-11-29"),A("2","rejected","2026-11-25"),A("3","withdrawn","2026-11-24"),A("4","withdrawn",null),A("5","saved","2026-11-26")];
+  const sum = (b: { count: number }[]) => b.reduce((a, x) => a + x.count, 0);
+  assert.equal(sum(dailyApplications(apps, "2026-11-29")), sum(weeklyApplications(apps, "2026-11-29")));
+  assert.equal(sum(dailyApplications(apps, "2026-11-29")), 3);
+});
+t("dailyApplications on an empty list is all zeros", () => {
+  const d = dailyApplications([], "2026-11-29");
+  assert.equal(d.length, 14); assert.ok(d.every((b) => b.count === 0));
+});
+t("dailyApplications crosses month, year and leap-day boundaries", () => {
+  const m = dailyApplications([], "2026-03-01"); assert.equal(m[0].start, "2026-02-16"); assert.equal(m[13].start, "2026-03-01");
+  const y = dailyApplications([A("1","applied","2026-12-31"),A("2","applied","2027-01-01")], "2027-01-05");
+  assert.equal(y[0].start, "2026-12-23"); assert.equal(y[13].start, "2027-01-05");
+  assert.equal(y.find((b) => b.start === "2026-12-31")!.count, 1); assert.equal(y.find((b) => b.start === "2027-01-01")!.count, 1);
+  const l = dailyApplications([A("1","applied","2028-02-29")], "2028-03-01").map((b) => b.start);
+  assert.ok(l.includes("2028-02-29")); assert.ok(!l.includes("2027-02-29")); assert.equal(l[l.indexOf("2028-02-29") + 1], "2028-03-01");
+});
+t("dailyApplications honours a custom number of days", () => {
+  const d = dailyApplications([A("1","applied","2026-11-29"),A("2","applied","2026-11-27")], "2026-11-29", 3);
+  assert.deepEqual(d, [{ start: "2026-11-27", count: 1 }, { start: "2026-11-28", count: 0 }, { start: "2026-11-29", count: 1 }]);
+  assert.equal(dailyApplications([], "2026-11-29", 1).length, 1);
+});
+t("dayAxisLabels: Dec to Jan window, month shown on first label and where the month changes", () => {
+  const starts = dailyApplications([], "2027-01-05").map((b) => b.start);
+  assert.deepEqual(dayAxisLabels(starts), [null, "Dec 24", null, "26", null, "28", null, "30", null, "Jan 1", null, "3", null, "5"]);
+});
+t("dayAxisLabels: mid-window month change", () => {
+  const starts = dailyApplications([], "2026-12-03").map((b) => b.start);
+  assert.deepEqual(dayAxisLabels(starts), [null, "Nov 21", null, "23", null, "25", null, "27", null, "29", null, "Dec 1", null, "3"]);
+});
+t("dayAxisLabels: window ending on the 1st labels it with its month", () => {
+  const l = dayAxisLabels(dailyApplications([], "2026-03-01").map((b) => b.start));
+  assert.equal(l[13], "Mar 1"); assert.equal(l[1], "Feb 17"); assert.equal(l[11], "27");
+});
+t("dayAxisLabels: odd length, length 1, empty, same month across years", () => {
+  assert.deepEqual(dayAxisLabels(["2026-11-01", "2026-11-02", "2026-11-03"]), ["Nov 1", null, "3"]);
+  assert.deepEqual(dayAxisLabels(["2026-11-05"]), ["Nov 5"]);
+  assert.deepEqual(dayAxisLabels([]), []);
+  assert.deepEqual(dayAxisLabels(["2025-01-01", "2025-01-02", "2026-01-03"]), ["Jan 1", null, "Jan 3"]); // year differs
 });
 t("niceAxisMax gives integer midpoints", () => {
   for (const m of [0, 1, 4, 5, 7, 9, 13, 37, 90, 250, 2500]) { const v = niceAxisMax(m); assert.ok(v >= m); assert.equal(v % 2, 0); }

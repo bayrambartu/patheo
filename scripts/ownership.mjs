@@ -56,6 +56,7 @@ export const ROLES = {
     "CLAUDE.md",
     "AGENTS.md",
     "README.md",
+    "LICENSE",
     ".claude/**",
     "scripts/**",
     "docs/**",

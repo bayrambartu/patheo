@@ -115,7 +115,7 @@ Aynı anda tek koşu çalışır (ortak port, veritabanı ve `.next`): kilit al�
 ## Başlatma
 
 ```bash
-cd /Users/bartukurnaz/Developer/patheo
+cd patheo                              # proje klasörü
 claude --model opus --effort high      # orkestratör: Opus, high
 ```
 

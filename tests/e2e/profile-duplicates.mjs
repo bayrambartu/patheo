@@ -9,7 +9,6 @@ import { chromium } from "playwright";
 const here = dirname(fileURLToPath(import.meta.url));
 const BASE = process.env.BASE_URL ?? "http://localhost:3100";
 const SHOTS = join(here, "../../test-results");
-const QA = "/private/tmp/claude-501/-Users-bartukurnaz-Developer-patheo/ae93a4f5-25f3-435d-a847-9a75a30b996e/scratchpad/qa-shots";
 mkdirSync(SHOTS, { recursive: true });
 const DB = process.env.TEST_DB ?? "patheo_test";
 if (!/^patheo_test/.test(DB)) throw new Error(`Refusing to run against "${DB}": the test database name must start with patheo_test`);
@@ -84,7 +83,7 @@ await step("'c# ' (other case, trailing space) warns: exact text, nothing saved,
   eq(await d.getByLabel("Skill", { exact: true }).inputValue(), "c# ", "typed title kept");
   eq(await d.getByLabel("Level").inputValue(), "beginner", "chosen level kept");
   await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Add anyway");
-  await page.screenshot({ path: join(QA, "dup-warning-light.png") });
+  await page.screenshot({ path: join(SHOTS, "dup-warning-light.png") });
 });
 await step("Cancel closes the dialog and saves nothing", async () => {
   // Catches: Cancel saving anyway, or leaving the dialog open.
@@ -262,7 +261,7 @@ await step("Settings 'Download my data (JSON)' has a visible border against the 
   const dist = Math.max(...b.map((v, i) => Math.abs(v - g[i])));
   if (r.style === "none" || parseFloat(r.width) < 1) throw new Error(`no border: ${JSON.stringify(r)}`);
   if (dist < 40) throw new Error(`border ${r.border} is too close to background ${r.bg} (max channel diff ${dist})`);
-  await p.screenshot({ path: join(QA, "settings-outline-button-light.png"), clip: { x: 200, y: 0, width: 900, height: 700 } });
+  await p.screenshot({ path: join(SHOTS, "settings-outline-button-light.png"), clip: { x: 200, y: 0, width: 900, height: 700 } });
   await c.close();
 });
 

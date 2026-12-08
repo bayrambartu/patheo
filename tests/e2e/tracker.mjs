@@ -28,7 +28,9 @@ const ready = () => page.getByText(/^Showing \d+ of \d+/).waitFor();
 
 const LABEL = { saved: "Saved", applied: "Applied", screening: "Screening", interview: "Interview", offer: "Offer", rejected: "Rejected", withdrawn: "Withdrawn", no_response: "No response" };
 const day = (d) => d.toISOString().slice(0, 10);
-const todayLocal = new Date().toLocaleDateString("sv-SE");
+// The browser contexts below are pinned to UTC, so "today" must be the UTC date too
+// (the machine's own zone differs from UTC for a few hours every night).
+const todayLocal = new Date().toISOString().slice(0, 10);
 const mondayOf = (s) => { const d = new Date(s + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return day(d); };
 const shift = (s, n) => day(new Date(new Date(s + "T00:00:00Z").getTime() + n * 86400000));
 const oldDay = shift(todayLocal, -10);
